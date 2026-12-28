@@ -1,0 +1,41 @@
+// 2장 · 김시민 장군 동상 앞 — 동상에서 걸어 나온 장군이 도움을 청합니다
+import * as THREE from 'three';
+import { cast, spear, sword } from '../people.js';
+import { Kit, rand, pick } from '../kit.js';
+import { ground, mountains, trees, castleWall, place, Flag, plaque, plume, fire } from '../world.js';
+import { bowMesh } from '../bow.js';
+import { grain } from '../surface.js';
+
+export function build(d) {
+  d.sky('war');
+  d.add(ground({ color: '#94876c', path: 9 })); d.add(mountains({ color: '#5b5452' }));
+  d.add(place(castleWall(-60, 60, 4.2), 0, 0, -30, Math.PI));
+  d.add(trees([[-9, -12, 1.5], [9.5, -13, 1.7], [-13, -6, 1.3], [14, -7, 1.5], [-6, -18, 1.6], [7, -19, 1.4], [-10, 6, 1.4], [11, 7, 1.5]]));
+  const k = new Kit(); k.box(5, 0.3, 4.4, '#8f8977', { p: [0, 0.15, 0] }).box(4, 0.3, 3.4, '#9b9583', { p: [0, 0.45, 0] }).box(2.2, 2.2, 1.9, '#a39d8c', { p: [0, 1.7, 0] }).box(2.5, 0.22, 2.2, '#8b8574', { p: [0, 2.9, 0] });
+  d.add(place(k.mesh(), 0, 0, -8)); d.add(place(plaque('忠武公 金時敏', 1.7, 0.42, { bg: '#2c2a26', border: '#6d654f' }), 0, 1.8, -7.02));
+  const bronze = grain(new THREE.MeshPhongMaterial({ color: '#6a5b41', specular: '#8a7650', shininess: 26, side: THREE.DoubleSide }), { scale: 1.6, stain: 0.5, grain: 0.35, bump: 0.5 }); bronze.userData.own = true;
+  d.statue = cast.kim({ mat: bronze, noShadow: true, size: 1.6 }); d.statue.at(0, 3, -8, 0).play('point').hold(sword(), 'L'); d.statue.update(0, 1); d.env.add(d.statue);
+  for (const x of [-4.5, 4.5]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉', pole: 4.2 }), x, 0, -7.5));
+  d.kim = d.person(cast.kim(), 0, 0, -5.2, 0); d.kim.visible = false;
+}
+
+export async function play(d) {
+  const { audio, kim } = d; audio.bed('wind'); d.fx.emit(3, plume(-30, 3, -55, 6)); d.fx.emit(6, fire(30, 4, -60, 5)); d.fx.emit(2, plume(30, 4, -60, 6));
+  await d.wait(1.5); await d.say('kim1'); await d.timegate();
+  // 동상의 빛이 내려와 장군이 됩니다
+  audio.sfx('gate');
+  d.fx.burst(150, () => ({ p: [rand(-0.8, 0.8), rand(3, 6), -7.6 + rand(-0.5, 0.5)], v: [rand(-0.3, 0.3), rand(-2.6, -1), rand(0.9, 1.8)], life: rand(1.2, 2.4), size: rand(0.06, 0.16), c: pick(['#ffd58a', '#fff3d6', '#ff9d4a']) }));
+  await d.wait(1.7); kim.visible = true;
+  d.fx.burst(120, () => { const a = rand(0, 6.3); return { p: [Math.cos(a) * 0.5, rand(0, 2), -5.2 + Math.sin(a) * 0.5], v: [Math.cos(a) * 0.7, rand(0.3, 1), Math.sin(a) * 0.7], life: rand(0.7, 1.6), size: rand(0.05, 0.13), c: '#ffe2a3' }; });
+  audio.sfx('drum'); await d.wait(1.2); audio.music('tense');
+  await kim.go([0, -2.6], { speed: 1.3 }); kim.face(0, 0); await d.say('kim2', kim);
+  for (const s of [-1, 1]) { const q = d.person(cast.soldier(), s * 7, 0, -9).hold(spear()); q.go([s * 1.9, -3.9], { speed: 3, pose: 'run', then: 'guard' }).then(() => q.face(0, 0)); }
+  await d.say('kim3', kim, { pose: 'point' }); audio.sfx('boom', 0.6); await d.wait(0.6); await d.say('kim4', kim);
+  await d.action('방아쇠를 당겨 “함께하겠습니다” 답하기', 14, [0, 0, -1.3]);
+  // 활을 건넵니다
+  const bow = bowMesh(); bow.position.set(0, 1.35, -1.95); bow.rotation.z = Math.PI / 2; d.cast.add(bow); audio.sfx('bell');
+  const from = bow.position.clone(); await d.say('kim5', kim, { pose: 'offer' });
+  let t = 0; const off = d.tick((dt) => { t = Math.min(1, t + dt / 1.6); const h = d.head(), e = t * t * (3 - 2 * t); bow.position.lerpVectors(from, new THREE.Vector3(h.x, h.y - 0.35, h.z - 0.6), e); bow.rotation.z = (Math.PI / 2) * (1 - e); });
+  await d.action('방아쇠를 당겨 활 받기', 8); off(); bow.removeFromParent(); audio.sfx('draw');
+  d.people.forEach((p) => p !== kim && p.play('cheer')); audio.sfx('cheer', 0.5); await d.say('kim6', kim, { pose: 'point' }); await d.wait(0.6);
+}

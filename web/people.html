@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>인물 점검</title>
+<style>body{margin:0;background:#9fb0b8;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
+<script type="module">
+// 인물 점검용: people.html?who=kim,nongae&pose=talk&zoom=1&y=0.9&turn=0
+import * as THREE from 'three';
+import { cast, loadPeople, spear } from './js/people.js';
+const q = new URLSearchParams(location.search), who = (q.get('who') || 'kim,nongae,shogun,soldier,raider,man,scholar,old,woman,child').split(','), r = new THREE.WebGLRenderer({ canvas: document.querySelector('#c'), antialias: true });
+r.setPixelRatio(1.5); r.setSize(innerWidth, innerHeight, false); const s = new THREE.Scene(); s.background = new THREE.Color('#a9b6ba'); s.add(new THREE.HemisphereLight('#dbe8f2', '#8d8161', 1.7)); const sun = new THREE.DirectionalLight('#fff1cf', 2.3); sun.position.set(0.5, 0.8, 0.45); s.add(sun);
+const f = new THREE.Mesh(new THREE.CircleGeometry(20, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#a59b80' })); s.add(f);
+await loadPeople(); const poses = (q.get('pose') || 'idle').split(',');
+const P = who.map((n, i) => { const p = n === 'old' ? cast.scholar({ old: true }) : cast[n]({ lo: q.has('lo') }); p.at((i - (who.length - 1) / 2) * 0.95, 0, 0, Number(q.get('turn')) || 0).play(poses[i % poses.length]); if (q.has('spear')) p.hold(spear()); p.t = Number(q.get('t')) || 1; s.add(p); p.update(0, 1); return p; });
+const c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50), z = Number(q.get('zoom')) || 1, y = Number(q.get('y')) || 0.9; c.position.set(0, y + 0.15, (Math.max(2.1, (who.length * 0.95) / c.aspect + 0.3) / z) * 1.9); c.lookAt(0, y, 0);
+let last = 0; r.setAnimationLoop((t) => { const d = Math.min(0.05, (t - last) / 1000); last = t; P.forEach((p) => p.update(q.has('still') ? 0 : d)); r.render(s, c); }); window.P = P; window.info = r.info; window.ready = true;
+</script>
+</html>

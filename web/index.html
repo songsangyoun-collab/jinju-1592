@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>진주성 1592</title>
+<meta name="description" content="진주성에서 만나는 임진왜란 — 현장 VR·AR 체험">
+<meta name="theme-color" content="#101a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/fonts/gowun-batang-400.css">
+<link rel="stylesheet" href="vendor/fonts/gowun-batang-700.css">
+<link rel="stylesheet" href="vendor/fonts/gowun-dodum-400.css">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<video id="cam" playsinline muted hidden></video>
+<canvas id="view" aria-label="3D 장면"></canvas>
+
+<div id="play-ui">
+  <button id="leave" type="button">나가기</button>
+  <div id="info" hidden></div>
+  <div id="hint" hidden></div>
+  <div id="sub" hidden aria-live="polite"><b></b><span></span></div>
+  <div id="choice" hidden role="dialog"></div>
+</div>
+
+<main id="home">
+  <header>
+    <h1>진주성 <span>1592</span></h1>
+    <p>공북문에서 박물관까지, 진주성을 걸으며 여섯 장면을 만납니다.</p>
+  </header>
+
+  <section class="map" aria-label="체험 장소 약도"><svg id="map" viewBox="0 0 640 330" role="group"></svg></section>
+
+  <section class="find">
+    <button id="scan" class="main" type="button">지금 있는 곳 알아보기</button>
+    <p id="gps" role="status">카메라로 풍경이나 안내판 QR을 비추면 그 자리의 장면이 열립니다.</p>
+  </section>
+
+  <ol id="spots"></ol>
+
+  <footer>
+    <a href="qr.html">안내판 QR 인쇄</a>
+    <button id="train" type="button">배경 학습시키기</button>
+    <button id="reset" type="button">체험 기록 지우기</button>
+  </footer>
+</main>
+
+<dialog id="enter">
+  <form method="dialog"><button class="x" aria-label="닫기">×</button></form>
+  <p class="when"></p><h2></h2><p class="where"></p><p class="body"></p>
+  <p class="safety"></p>
+  <fieldset id="bg"><legend>배경</legend>
+    <label><input type="radio" name="bg" value="real" checked><span>현실 위에 인물만</span></label>
+    <label><input type="radio" name="bg" value="auto"><span>현실에서 1592년으로</span></label>
+    <label><input type="radio" name="bg" value="1592"><span>처음부터 1592년</span></label>
+  </fieldset>
+  <div class="ways"></div>
+  <p class="err" role="alert"></p>
+</dialog>
+
+<dialog id="scanner">
+  <form method="dialog"><button class="x" aria-label="닫기">×</button></form>
+  <h2></h2>
+  <div class="finder"><video playsinline muted></video></div>
+  <p class="state" role="status"></p>
+  <div class="train" hidden>
+    <label>등록할 장소 <select></select></label>
+    <button class="shoot main" type="button">이 배경 등록하기</button>
+    <button class="save" type="button">학습 파일 내려받기</button>
+    <button class="wipe" type="button">이 기기의 학습 지우기</button>
+  </div>
+</dialog>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

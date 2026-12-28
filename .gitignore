@@ -1,0 +1,6 @@
+.cert/
+.claude/
+node_modules/
+__pycache__/
+# tools/make-claude.mjs 로 다시 만들 수 있는 묶음
+claude/
