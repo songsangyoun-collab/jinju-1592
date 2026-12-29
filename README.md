@@ -9,13 +9,15 @@
 | 1 | 공북문 앞 | 평화로운 장날, 전쟁 소식, 성안으로 피란 |
 | 2 | 김시민 동상 앞 | 김시민 장군이 도움을 청함 |
 | 3 | 성벽 | 진주대첩, 활쏘기 |
-| 4 | 촉석루 | 왜장들의 연회와 논개 |
-| 5 | 의암 | 논개의 순국 |
+| 4 | 촉석루가 보이는 성 안쪽 마당 | 왜장들의 연회와 논개 |
+| 5 | 의암 이야기 자리 (성 안쪽 마당) | 논개의 순국 |
 | 6 | 국립진주박물관 앞 | 논개와 김시민, 마지막 등불 |
 
 - **Quest 3 / 3S**: Quest 브라우저로 열고 장면을 고른 뒤 "AR로 들어가기"
 - **휴대폰**: 카메라 화면 위에 인물이 나타납니다
 - **PC**: "이 화면에서 보기". `node server.mjs`를 실행하면 http://localhost:8080 에서 열립니다
+
+**의암, 촉석루 누각, 강가에서는 기기를 쓰지 마세요.** 위치가 위험 구역으로 확인되면 시작을 막지만, 안내자를 대신하지는 못합니다.
 
 자세한 사용법은 [안내서.md](안내서.md)에 있습니다. `main`에 올리면 `web` 폴더가 GitHub Pages로 자동 배포됩니다.
 
@@ -23,4 +25,4 @@
 
 ## 사용한 것들
 
-three.js (MIT), MediaPipe·jsQR (Apache-2.0), IWER·qrcode (MIT), 고운바탕·고운돋움 (OFL). 인물은 Blender와 MPFB(MakeHuman, CC0 자료), 음성은 Qwen3-TTS로 만들었습니다. 돌·나무·하늘 같은 배경은 모두 코드로 그립니다.
+three.js (MIT), MediaPipe·jsQR (Apache-2.0), IWER·qrcode (MIT), 고운바탕·고운돋움 (OFL). 인물은 Blender와 MPFB(MakeHuman, CC0 자료), 음성은 Qwen3-TTS로 만들었습니다. 돌·나무·하늘 같은 배경은 모두 코드로 그립니다. 위험 구역 좌표 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).

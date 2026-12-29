@@ -4,6 +4,8 @@ import { Director, Cancelled } from './director.js';
 import { audio } from './audio.js';
 import * as loc from './locate.js';
 import { loadPeople } from './people.js';
+import { quality, saveQuality } from './gfx.js';
+import { ZONE, LANDMARK, SAY, watch, verdict } from './safety.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const query = new URLSearchParams(location.search);
@@ -23,11 +25,13 @@ let director = null, here = null, chosen = null;
 const svgEl = (n, a = {}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); if (text) e.textContent = text; return e; };
 const box = { w: 128.0760, e: 128.0827, n: 35.1908, s: 35.18875 };
 const xy = (p) => [40 + ((p.lon - box.w) / (box.e - box.w)) * 550, 30 + ((box.n - p.lat) / (box.n - box.s)) * 205];
-const LABEL = { gate: ['공북문', 0, -28, 'middle'], statue: ['김시민 동상', -28, 6, 'end'], battle: ['성벽', 0, -28, 'middle'], feast: ['촉석루', -28, 6, 'end'], rock: ['의암', 30, 6, 'start'], museum: ['박물관', 0, 42, 'middle'] };
+const LABEL = { /* 4·5장은 위험한 실제 장소 대신 안쪽 마당에 있습니다 */ gate: ['공북문', 0, -28, 'middle'], statue: ['김시민 동상', -28, 6, 'end'], battle: ['성벽', 0, -28, 'middle'], feast: ['연회 장면', -26, 6, 'end'], rock: ['의암 장면', 26, 6, 'start'], museum: ['박물관', 0, 42, 'middle'] };
 
 function drawHome() {
   const map = $('#map'), done = store.get(), pts = SPOTS.map(xy); map.replaceChildren();
   map.append(svgEl('path', { class: 'river', d: 'M-10 312 C 160 330, 330 318, 470 290 S 610 262, 655 252' }), svgEl('text', { class: 'river-name', x: 290, y: 318 }, '남강'));
+  map.append(svgEl('polygon', { class: 'danger', points: ZONE.map((p) => xy(p).join(',')).join(' ') })); // 기기를 쓰면 안 되는 강가
+  { const [x, y] = xy(LANDMARK.pavilion), [rx, ry] = xy(LANDMARK.rock); map.append(svgEl('circle', { class: 'danger', cx: x, cy: y, r: 16 }), svgEl('text', { class: 'danger-name', x: x - 24, y: y + 7, 'text-anchor': 'end' }, '촉석루 ✕'), svgEl('text', { class: 'danger-name', x: rx + 12, y: ry + 10 }, '의암 ✕')); }
   map.append(svgEl('polyline', { class: 'route', points: pts.map((p) => p.join(',')).join(' ') }));
   SPOTS.forEach((s, i) => {
     const [x, y] = pts[i], [name, dx, dy, anchor] = LABEL[s.id], g = svgEl('g', { class: `pin${done.includes(s.id) ? ' done' : ''}${here?.inside === s ? ' here' : ''}`, transform: `translate(${x} ${y})` });
@@ -44,24 +48,56 @@ function drawHome() {
 function openSpot(s, how) {
   chosen = s; const d = $('#enter'); $('.when', d).textContent = `${s.n}장 · ${s.when}`; $('h2', d).textContent = s.title; $('.where', d).textContent = how ? `${s.place} (${how}으로 찾았어요)` : s.place; $('.body', d).textContent = s.body; $('.safety', d).textContent = s.safety; $('.err', d).textContent = '';
   const phone = support.touch, ways = []; // 기기에 맞는 입장 방법만 보여 줍니다
-  if (support.ar) ways.push(['AR로 들어가기', () => stage.enterXR('immersive-ar')]);
-  if (support.vr) ways.push(['VR로 들어가기', () => stage.enterXR('immersive-vr')]);
-  if (phone && !(support.ar && support.vr && /Quest/.test(navigator.userAgent))) ways.push(['휴대폰 카메라로 보기', () => stage.enterGyro(false)], ['카드보드 VR로 보기', () => stage.enterGyro(true)]);
+  if (support.ar) ways.push(['AR로 들어가기', () => stage.enterXR('immersive-ar'), 'headset']);
+  if (support.vr) ways.push(['VR로 들어가기', () => stage.enterXR('immersive-vr'), 'blind']);
+  if (phone && !(support.ar && support.vr && /Quest/.test(navigator.userAgent))) ways.push(['휴대폰 카메라로 보기', () => stage.enterGyro(false), 'phone'], ['카드보드 VR로 보기', () => stage.enterGyro(true), 'blind']);
   ways.push(['이 화면에서 보기', async () => stage.enterDesktop()]);
   $('#bg').hidden = !(support.ar || phone);
-  $('.ways', d).replaceChildren(...ways.map(([label, go], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (!i) b.className = 'main'; b.onclick = () => start(go); return b; }));
-  if (!d.open) d.showModal();
+  $('.ways', d).replaceChildren(...ways.map(([label, go, kind], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.kind = kind || 'screen'; if (!i) b.className = 'main'; b.onclick = () => { if (allowed(kind)) start(go); else drawGuard(); }; return b; }));
+  if (!d.open) d.showModal(); const wear = ways.length > 1; $('.guard', d).hidden = !(s.risk && wear); d.querySelectorAll('.guard input').forEach((x) => { x.checked = false; });
+  if (s.risk && wear) watch.start(); else if (wear) navigator.permissions?.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted' && d.open) watch.start(); }).catch(() => {}); // 이미 허락한 기기는 다른 장면에서도 위험 구역을 확인합니다
+  drawGuard();
 }
+
+// ── 화질 ──
+{ const f = $('#gfx'), show = () => { f.level.value = quality.level; f.reflect.checked = quality.reflect; f.blur.value = Math.round(quality.blur * 100); f.querySelector('output').textContent = quality.blur ? `${f.blur.value}%` : '끔'; }; show(); f.oninput = () => { quality.level = f.level.value; quality.reflect = f.reflect.checked; quality.blur = f.blur.value / 100; saveQuality(); show(); stage.reset(); }; f.onsubmit = (e) => e.preventDefault(); }
+
+// ── 의암·촉석루 안전 확인 ──
+//  위험 구역이면 모든 착용 방식을 막고, 위치를 모르면 안내자 확인을 받으며, 현장에서는 주변이 가려지는 방식(VR·1592년 배경)을 막습니다
+const checks = () => [...document.querySelectorAll('#enter .guard input')].filter((x) => !x.closest('[hidden]'));
+function allowed(kind) {
+  if (!kind) return true; const v = verdict(); if (v === 'danger') return false; if (!chosen?.risk) return true;
+  if (v !== 'far' && kind === 'blind') return false; if (kind === 'phone' && v === 'unsure') return false; return checks().every((x) => x.checked);
+}
+function drawGuard() {
+  const d = $('#enter'); if (!d.open) return; const v = verdict(), risk = !!chosen?.risk, box = $('.guard', d), why = { denied: '위치 권한이 꺼져 있습니다. ', none: '이 기기는 위치를 알려 주지 않습니다. ', lost: '위치 신호를 찾는 중입니다. ' }[watch.error] || (watch.fix ? `위치 오차가 큽니다(약 ${Math.round(watch.fix.accuracy)}m). ` : '위치를 확인하는 중입니다. ');
+  if (v === 'danger' && ways() > 1) { box.hidden = false; checks().forEach((x) => { x.checked = false; }); } // 자리를 옮긴 뒤 다시 확인받습니다
+  box.dataset.state = v; $('.guard-state', d).textContent = v === 'unsure' ? `${why}${SAY.unsure} 헤드셋은 안내자가 아래를 모두 확인해야 시작할 수 있고, 휴대폰은 위치가 확인되어야 시작할 수 있습니다.` : SAY[v] + (v === 'safe' && watch.fix ? ` (오차 약 ${Math.round(watch.fix.accuracy)}m)` : '');
+  $('.guard-checks', d).hidden = !risk || v === 'danger'; $('.guard-guide', d).hidden = v === 'far'; $('.guard-note', d).hidden = !risk || v === 'far' || v === 'danger';
+  $('#bg').disabled = risk && v !== 'far'; if ($('#bg').disabled) $('input[name=bg][value=real]').checked = true;
+  d.querySelectorAll('.ways button').forEach((b) => { b.disabled = b.dataset.kind !== 'screen' && !allowed(b.dataset.kind); });
+}
+const ways = () => document.querySelectorAll('#enter .ways button').length;
+watch.listeners.add(drawGuard); setInterval(drawGuard, 5000); $('#enter .guard').addEventListener('change', drawGuard); $('.guard-again').onclick = () => { $('.guard-state').textContent = '위치를 다시 확인하는 중입니다…'; watch.on = true; watch.ask(); };
+$('#enter').addEventListener('close', () => { if (!stage.guard.active) watch.stop(); });
+stage.addEventListener('unsafe', (e) => { const a = $('#stopped'); a.hidden = false; $('span', a).textContent = e.detail; a.scrollIntoView({ block: 'center' }); }); $('#stopped button').onclick = () => { $('#stopped').hidden = true; };
 
 async function start(go) {
   const d = $('#enter'); audio.unlock();
   try { await go(); } catch (e) { console.warn(e); $('.err', d).textContent = `시작하지 못했습니다: ${e.message}`; stage.enterDesktop(); return; }
-  d.close(); document.body.classList.add('playing'); stage.resize(); runScene(chosen, $('input[name=bg]:checked').value);
+  stage.guard.active = stage.mode !== 'desktop'; stage.cleared = chosen.id; d.close(); $('#stopped').hidden = true; document.body.classList.add('playing'); stage.resize(); runScene(chosen, $('input[name=bg]:checked').value);
 }
 
 // ── 장면 진행 ──
 async function runScene(spot, background, keep = false) {
-  director?.stop(); chosen = spot;
+  director?.stop(); chosen = spot; const real = $('input[name=bg][value=real]'), worn = stage.mode !== 'desktop';
+  if (worn && spot.risk) { // 헤드셋을 쓴 채 이어서 들어올 때도 다시 확인합니다
+    if (stage.cleared !== spot.id) { const v = verdict(), blind = !stage.ar; if (v !== 'far' && blind) { stage.leave(); stage.emit('unsafe', '이 장면은 현장에서 AR로만 볼 수 있습니다. 성 안쪽 마당에서 다시 시작하세요'); return; }
+      const i = v === 'danger' || (v === 'unsure' && !stage.xr) ? 1 : await stage.hud.choose('안전 확인', '안내자가 확인해 주세요. 성 안쪽 평평한 마당에 앉아 있고, 주변에 강가·계단·난간·바위가 없습니까?', ['네, 안내자가 확인했습니다', '아니요, 마치기']); if (chosen !== spot || stage.mode === 'desktop') return;
+      if (i) { stage.leave(); stage.emit('unsafe', '안전한 자리를 확인하지 못해 장면을 시작하지 않았습니다. 성 안쪽 마당으로 옮긴 뒤 다시 시작하세요'); return; } stage.cleared = spot.id; }
+    if (verdict() !== 'far') { background = 'real'; real.checked = true; } // 현장에서는 주변이 늘 보여야 합니다
+  }
+  stage.guard.begin(spot);
   try {
     stage.hud.tip('인물을 불러오는 중입니다…'); const [scene] = await Promise.all([spot.load(), loadPeople()]); stage.hud.tip(); if (!document.body.classList.contains('playing')) return;
     if (stage.xr && stage.ar && background === 'real' && !keep) { await stage.settled; await stage.place.choose(spot.id); if (!stage.xr || chosen !== spot) return; }
@@ -73,8 +109,9 @@ async function runScene(spot, background, keep = false) {
     if (i === 1) runScene(next || SPOTS[0], background, true); else stage.leave();
   } catch (e) { if (e instanceof Cancelled) return; console.error(e); stage.hud.tip('문제가 생겼습니다. 나가기를 눌러 다시 시작해 주세요'); }
 }
-stage.onframe = (dt) => director?.update(dt);
-stage.addEventListener('exit', () => { director?.stop(); director = null; document.body.classList.remove('playing'); drawHome(); });
+stage.addEventListener('exit', () => { stage.cleared = null; });
+stage.onframe = (dt) => { stage.director = director; director?.update(dt); };
+stage.addEventListener('exit', () => { director?.stop(); stage.director = director = null; document.body.classList.remove('playing'); drawHome(); });
 $('#leave').onclick = () => stage.leave();
 
 // ── 장소 찾기 ──

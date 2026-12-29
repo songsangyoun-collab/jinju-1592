@@ -1,5 +1,5 @@
 // 오프라인 대비: 접속되면 항상 최신 파일을 쓰고, 끊기면(또는 5초 넘게 느리면) 저장해 둔 파일을 씁니다.
-const NAME = 'jinju-3';
+const NAME = 'jinju-4';
 self.addEventListener('install', (e) => e.waitUntil((async () => {
   const files = await (await fetch('data/files.json')).json(), cache = await caches.open(NAME); await cache.addAll(files); self.skipWaiting();
 })()));

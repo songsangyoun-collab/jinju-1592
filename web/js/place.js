@@ -5,6 +5,7 @@ import { audio } from './audio.js';
 
 const AHEAD = 2.6; // 주인공이 관람객 앞 몇 m에 서는지 (장면들의 공통 약속)
 const key = (id) => `jinju-anchor-${id}`;
+const TU = new THREE.Vector3(), TA = new THREE.Vector3(), TB = new THREE.Vector3(), TQ = new THREE.Quaternion(), down = (r) => !!r && r.direction.y < -0.12;
 const flatYaw = (v) => Math.atan2(-v.x, -v.z);
 
 export class Placement {
@@ -20,16 +21,16 @@ export class Placement {
   update(frame, dt) {
     if (!this.live || !frame) return; const space = this.stage.renderer.xr.getReferenceSpace(); if (!space) return; this.frame = frame;
     if (this.hits && this.ring) for (const h of frame.getHitTestResults(this.hits)) {
-      const p = h.getPose(space); if (!p) continue; const { position: a, orientation: q } = p.transform, up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+      const p = h.getPose(space); if (!p) continue; const { position: a, orientation: q } = p.transform, up = TU.set(0, 1, 0).applyQuaternion(TQ.set(q.x, q.y, q.z, q.w));
       if (up.y > 0.85 && Math.abs(a.y) < 1.2) { this.floor += (a.y - this.floor) * Math.min(1, dt * 6); break; } // 바닥처럼 누운 면만
     }
     if (this.probe) { const p = frame.getPose(this.probe.anchorSpace, space); if (p) this.found = { position: xyz(p.transform.position), orientation: { ...xyz(p.transform.orientation), w: p.transform.orientation.w } }; }
-    if (this.ring) this.aim();
+    if (this.ring && this.stage.frozen) this.ring.visible = false; else if (this.ring) this.aim();
     else if (this.dirty) { if ((this.dirty -= dt) <= 0) { this.dirty = 0; this.pin(); } } // 스틱으로 옮긴 뒤 다시 고정
     else if (this.xrAnchor) { const p = frame.getPose(this.xrAnchor.anchorSpace, space); if (p) this.apply(p.transform); }
   }
   apply({ position: p, orientation: q }) {
-    const a = this.stage.anchor, f = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)); a.position.set(p.x, p.y, p.z); a.rotation.set(0, flatYaw(f), 0);
+    const a = this.stage.anchor, f = TU.set(0, 0, -1).applyQuaternion(TQ.set(q.x, q.y, q.z, q.w)); a.position.set(p.x, p.y, p.z); a.rotation.set(0, flatYaw(f), 0);
   }
   nudge() { if (this.live && this.stage.pinned) { this.xrAnchor = null; this.dirty = 0.8; } }
   async pin() { // 지금 자리를 현실에 고정하고 저장
@@ -65,8 +66,8 @@ export class Placement {
     a.position.copy(spot).addScaledVector(to, -AHEAD); a.position.y = this.floor; a.rotation.set(0, flatYaw(to), 0); stage.pinned = true; audio.sfx('bell'); this.dirty = 0.001; return true; // 앵커는 프레임 안에서만 만들 수 있어 update() 가 이어서 고정합니다
   }
   aim(by) { // 방아쇠를 당긴 손 → 바닥을 향한 손 → 바라보는 방향 순서로 씁니다
-    const { stage, ring } = this, down = (r) => r && r.direction.y < -0.12, gaze = stage.gaze(), ray = (down(by) && by) || stage.rays().find(down) || (down(gaze) ? gaze : new THREE.Ray(gaze.origin, new THREE.Vector3(gaze.direction.x, -0.6, gaze.direction.z).normalize())), t = (this.floor + 0.02 - ray.origin.y) / ray.direction.y, eye = new THREE.Vector3(); stage.camera.getWorldPosition(eye); this.valid = false;
-    if (t > 0) { const p = ray.origin.clone().addScaledVector(ray.direction, t), d = p.clone().sub(eye).setY(0), l = d.length(); if (l > 0.3) { d.normalize(); p.copy(eye).addScaledVector(d, Math.min(6, Math.max(1.5, l))).setY(this.floor + 0.02); ring.position.copy(p); ring.rotation.y = Math.atan2(-d.x, -d.z); this.valid = true; } }
+    const { stage, ring } = this, gaze = stage.gaze(), ray = (down(by) && by) || stage.rays().find(down) || gaze; if (ray === gaze && !down(gaze)) { gaze.direction.y = -0.6; gaze.direction.normalize(); } const t = (this.floor + 0.02 - ray.origin.y) / ray.direction.y, eye = TU; stage.camera.getWorldPosition(eye); this.valid = false;
+    if (t > 0) { const p = TA.copy(ray.origin).addScaledVector(ray.direction, t), d = TB.copy(p).sub(eye).setY(0), l = d.length(); if (l > 0.3) { d.normalize(); p.copy(eye).addScaledVector(d, Math.min(6, Math.max(1.5, l))).setY(this.floor + 0.02); ring.position.copy(p); ring.rotation.y = Math.atan2(-d.x, -d.z); this.valid = true; } }
     ring.visible = this.valid;
   }
 }

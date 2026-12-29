@@ -91,3 +91,19 @@ select { width: 100%; min-height: 46px; padding: 8px 12px; border: 1px solid var
 
 @media (max-width: 560px) { #map .pin .name { font-size: 21px; } #map .pin .num { font-size: 20px; } #map .river-name { font-size: 20px; } }
 .note { margin: 24px 0 34px; color: var(--dim); }
+
+/* 안전 */
+#map .danger { fill: rgb(214 58 40 / .42); stroke: #ff8a75; stroke-width: 1.5; stroke-dasharray: 5 4; }
+#map .danger-name { fill: #ffc4b8; font: 15px var(--sans); paint-order: stroke; stroke: var(--night); stroke-width: 4px; }
+.red, #stopped, .guard { padding: 14px 18px; border-radius: 12px; border: 1px solid #ff8a75; background: #45191a; }
+.red { margin: 0 0 30px; } .red b, .guard > b { color: #ffc4b8; }
+#stopped { display: grid; gap: 8px; margin: 22px 0; background: #8c1d14; } #stopped b { font-size: 21px; } #stopped button { justify-self: start; }
+.guard { margin: 16px 0; } .guard p { margin: 6px 0 10px; } .guard[data-state=safe], .guard[data-state=far] { border-color: #7fc79c; background: #17362c; } .guard[data-state=safe] > b, .guard[data-state=far] > b { color: #b5ecc9; }
+.guard-checks label { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0; cursor: pointer; } .guard-checks input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--lamp); }
+.guard-note { font-size: 15px; }
+button:disabled { opacity: .42; cursor: not-allowed; } #bg:disabled { opacity: .55; }
+#alarm { position: absolute; inset: 0; z-index: 9; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 30px; background: rgb(140 20 12 / .72); text-align: center; pointer-events: none; }
+#alarm b { font-size: clamp(38px, 9vw, 70px); line-height: 1.2; } #alarm span { font-size: clamp(20px, 4vw, 28px); max-width: 26em; }
+footer small { flex-basis: 100%; color: var(--dim); }
+
+.gfx { margin: 26px 0 0; } .gfx summary { cursor: pointer; padding: 8px 0; } #gfx { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; padding: 10px 0; } #gfx label { display: flex; gap: 10px; align-items: center; } #gfx select { font: inherit; padding: 8px 10px; } #gfx input[type=checkbox] { width: 22px; height: 22px; } #gfx input { accent-color: var(--lamp); } #gfx p { flex-basis: 100%; margin: 0; color: var(--dim); }

@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/three/BufferGeometryUtils.js';
 import { grain } from './surface.js';
 
-export const paint = grain(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 1.1, stain: 0.22, grain: 0.3, bump: 0.45 });
-export const paintFlat = grain(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { scale: 0.8, stain: 0.3, grain: 0.35, bump: 0.6 });
-export const rock = grain(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 0.55, stain: 0.5, grain: 0.5, crack: 0.45, bump: 1.8 });
+export const paint = grain(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 1.1, stain: 0.22, grain: 0.3, bump: 0.45, spec: 0.04, rough: 0.72, rvar: 0.4 });
+export const paintFlat = grain(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { scale: 0.8, stain: 0.3, grain: 0.35, bump: 0.6, relief: 0.35, spec: 0.04, rough: 0.7, rvar: 0.45 });
+export const rock = grain(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 0.55, stain: 0.5, grain: 0.5, crack: 0.45, bump: 1.2, relief: 1.1, spec: 0.035, rough: 0.82, rvar: 0.5 });
 export const glow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();

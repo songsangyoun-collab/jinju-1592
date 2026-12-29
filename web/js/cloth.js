@@ -52,7 +52,7 @@ export const jeogori = (o, sh, wr, lo) => once(['j', o.under, o.top, o.sleeve, o
   return tex(c, { flip: false });
 });
 
-const woven = (m) => grain(m, { scale: 3.2, stain: 0.13, grain: 0.17, bump: 0.12, fuzz: 1.1 }); // 올이 살아 있는 천
+const woven = (m) => grain(m, { scale: 3.2, stain: 0.13, grain: 0.17, bump: 0.12, fuzz: 1.1, sss: ['#ffcf9a', 0.35] }); // 올이 살아 있는 천
 export const cloth = (color, o = {}) => once(['c', color, JSON.stringify(o)].join(), () => {
   const n = wrinkles().clone(); n.repeat.set(o.rx || 2, o.ry || 2); n.needsUpdate = true;
   return woven(new THREE.MeshLambertMaterial({ color, normalMap: n, normalScale: new THREE.Vector2(o.n ?? 0.5, o.n ?? 0.5), side: o.double ? THREE.DoubleSide : THREE.FrontSide }));
@@ -70,7 +70,7 @@ export const armor = (kind, color, accent) => once(['a', kind, color, accent].jo
     g.fillStyle = color; g.fillRect(x, y, 32, 64); g.fillStyle = r; g.fillRect(x + 1, y, 30, 64); g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x, y, 2, 64); g.fillStyle = accent; g.fillRect(x + 8, y + 10, 4, 22); g.fillRect(x + 20, y + 10, 4, 22);
     const e = h.createLinearGradient(0, y, 0, y + 64); e.addColorStop(0, '#222'); e.addColorStop(0.9, '#fff'); e.addColorStop(1, '#111'); h.fillStyle = e; h.fillRect(x + 2, y, 29, 64);
   }
-  return grain(new THREE.MeshPhongMaterial({ map: tex(c, { repeat: true }), bumpMap: tex(b, { srgb: false, repeat: true }), bumpScale: 1.5, specular: kind === 'studs' ? '#33291a' : '#6a6d74', shininess: 46, side: THREE.DoubleSide }), { scale: 2.1, stain: 0.28, grain: 0.2, bump: 0.1 });
+  return grain(new THREE.MeshLambertMaterial({ map: tex(c, { repeat: true }), bumpMap: tex(b, { srgb: false, repeat: true }), bumpScale: 1.5, side: THREE.DoubleSide }), { scale: 2.1, stain: 0.28, grain: 0.2, bump: 0.1, ...(kind === 'studs' ? { spec: 0.05, rough: 0.6, rvar: 0.35 } : { spec: 0.22, metal: 0.45, rough: 0.36, rvar: 0.5 }) });
 });
 
 export const strands = () => once('strands', () => { // 수염 가닥

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { cast, spear } from '../people.js';
 import { Kit, rand, pick, paintFlat, glow } from '../kit.js';
-import { ground, mountains, trees, roof, place, lantern, plaque } from '../world.js';
+import { contacts } from '../gfx.js';
+import { ground, mountains, trees, roof, place, lantern, lanterns, plaque } from '../world.js';
 
 export function build(d) {
   d.sky('night'); d.add(ground({ color: '#77736a', color2: '#4f5d45', path: 10 })); d.add(mountains({ color: '#1d2a47' }));
@@ -14,7 +15,8 @@ export function build(d) {
   d.add(place(k.mesh(paintFlat), 0, 0, -24)); d.add(place(plaque('국립진주박물관', 3.4, 0.6), 0, 3.35, -18.55));
   const win = new Kit(); for (let i = 0; i < 5; i++) win.box(1.5, 2, 0.05, '#ffcf85', { p: [-4.4 + i * 2.2, 2, -20.45], shade: 0 }); d.add(win.mesh(glow));
   d.add(trees([[-13, -11, 1.7], [13, -12, 1.8], [-17, -4, 1.4], [17, -5, 1.6], [-11, 7, 1.5], [12, 8, 1.4]]));
-  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) d.add(place(lantern(pick(['#ff9f45', '#ffcf70', '#ff7f6a', '#9fd6c2']), 0.9), s * (2.7 + i * 0.12), 0, -2 - i * 2.4), d.cast);
+  const L0 = []; for (const s of [-1, 1]) for (let i = 0; i < 6; i++) L0.push([s * (2.7 + i * 0.12), 0, -2 - i * 2.4, 0.9, pick(['#ff9f45', '#ffcf70', '#ff7f6a', '#9fd6c2'])]); d.add(lanterns(L0), d.cast); d.add(contacts(L0.map(([x, y, z]) => [x, y, z, 0.55, 0.55])), d.cast);
+  d.add(contacts([[0, 0, -18.4, 33, 2.4]])); d.shafts([[-4, 0, -9, 1.6, 15, 0.09], [4.5, 0, -11, 1.8, 16, 0.09], [0, 0, -14, 2, 17, 0.09]], { color: '#a9c2f5' }); d.drift(260, { color: '#ffce86', size: 0.018, fall: -0.09, wind: 0.08, alpha: 0.8 }); // 떠오르는 불티
   d.kim = d.person(cast.kim(), -0.95, 0, -4.6, 0.15, 'guard'); d.nongae = d.person(cast.nongae(), 0.95, 0, -4.6, -0.15, 'pray');
   d.crowd = [[cast.soldier({ lo: true }).hold(spear()), -2.6, -6.4], [cast.woman({ lo: true, top: '#f0dcae', bottom: '#8a4b3c' }), 2.5, -6.2], [cast.child(), 1.75, -5.7], [cast.scholar({ old: true }), -1.9, -7.2], [cast.man({ lo: true }), 3.2, -7.2], [cast.soldier({ lo: true }), -3.5, -7.4], [cast.woman({ lo: true }), 0.5, -7.6]].map(([p, x, z]) => d.person(p, x, 0, z, -x * 0.09));
   [d.kim, d.nongae, ...d.crowd].forEach((p) => { p.visible = false; });

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { cast, spear, sword } from '../people.js';
 import { Kit, rand, pick } from '../kit.js';
+import { contacts } from '../gfx.js';
 import { ground, mountains, trees, castleWall, place, Flag, plaque, plume, fire } from '../world.js';
 import { bowMesh } from '../bow.js';
 import { grain } from '../surface.js';
@@ -13,8 +14,10 @@ export function build(d) {
   d.add(trees([[-9, -12, 1.5], [9.5, -13, 1.7], [-13, -6, 1.3], [14, -7, 1.5], [-6, -18, 1.6], [7, -19, 1.4], [-10, 6, 1.4], [11, 7, 1.5]]));
   const k = new Kit(); k.box(5, 0.3, 4.4, '#8f8977', { p: [0, 0.15, 0] }).box(4, 0.3, 3.4, '#9b9583', { p: [0, 0.45, 0] }).box(2.2, 2.2, 1.9, '#a39d8c', { p: [0, 1.7, 0] }).box(2.5, 0.22, 2.2, '#8b8574', { p: [0, 2.9, 0] });
   d.add(place(k.mesh(), 0, 0, -8)); d.add(place(plaque('忠武公 金時敏', 1.7, 0.42, { bg: '#2c2a26', border: '#6d654f' }), 0, 1.8, -7.02));
-  const bronze = grain(new THREE.MeshPhongMaterial({ color: '#6a5b41', specular: '#8a7650', shininess: 26, side: THREE.DoubleSide }), { scale: 1.6, stain: 0.5, grain: 0.35, bump: 0.5 }); bronze.userData.own = true;
+  const bronze = grain(new THREE.MeshLambertMaterial({ color: '#6a5b41', side: THREE.DoubleSide }), { scale: 1.6, stain: 0.5, grain: 0.35, bump: 0.5, spec: 0.22, metal: 0.6, rough: 0.52, rvar: 0.6 }); bronze.userData.own = true;
   d.statue = cast.kim({ mat: bronze, noShadow: true, size: 1.6 }); d.statue.at(0, 3, -8, 0).play('point').hold(sword(), 'L'); d.statue.update(0, 1); d.env.add(d.statue);
+  d.add(contacts([[0, 0, -8, 6.6, 6], [-4.5, 0, -7.5, 0.5, 0.5], [4.5, 0, -7.5, 0.5, 0.5]])); d.shafts([[0, 2.4, -7.9, 1.9, 13, 0.2], [-2.6, 0, -9.5, 1.1, 12, 0.13], [3.4, 0, -10.5, 1.4, 12, 0.13]], { color: '#ffc08a' });
+  d.drift(320, { color: '#d9c0a8', size: 0.016, fall: 0.1, wind: 0.35, alpha: 0.6 }); // 바람에 날리는 재
   for (const x of [-4.5, 4.5]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉', pole: 4.2 }), x, 0, -7.5));
   d.kim = d.person(cast.kim(), 0, 0, -5.2, 0); d.kim.visible = false;
 }
@@ -35,7 +38,7 @@ export async function play(d) {
   // 활을 건넵니다
   const bow = bowMesh(); bow.position.set(0, 1.35, -1.95); bow.rotation.z = Math.PI / 2; d.cast.add(bow); audio.sfx('bell');
   const from = bow.position.clone(); await d.say('kim5', kim, { pose: 'offer' });
-  let t = 0; const off = d.tick((dt) => { t = Math.min(1, t + dt / 1.6); const h = d.head(), e = t * t * (3 - 2 * t); bow.position.lerpVectors(from, new THREE.Vector3(h.x, h.y - 0.35, h.z - 0.6), e); bow.rotation.z = (Math.PI / 2) * (1 - e); });
+  let t = 0; const h = new THREE.Vector3(), off = d.tick((dt) => { t = Math.min(1, t + dt / 1.6); d.head(h); h.y -= 0.35; h.z -= 0.6; const e = t * t * (3 - 2 * t); bow.position.lerpVectors(from, h, e); bow.rotation.z = (Math.PI / 2) * (1 - e); });
   await d.action('방아쇠를 당겨 활 받기', 8); off(); bow.removeFromParent(); audio.sfx('draw');
   d.people.forEach((p) => p !== kim && p.play('cheer')); audio.sfx('cheer', 0.5); await d.say('kim6', kim, { pose: 'point' }); await d.wait(0.6);
 }

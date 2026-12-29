@@ -6,6 +6,7 @@ import { Kit } from './kit.js';
 import { audio } from './audio.js';
 
 const G = 9.8, V = THREE.Vector3, NOCK = 0.17, MAX = 0.52, REACH = 0.5, MIN = 0.22, TIP = 0.645, DOTS = 16;
+const T1 = new V(), T2 = new V(), T3 = new V(), T4 = new V(), T5 = new V(), T6 = new V(), TQ = new THREE.Quaternion(), TM = new THREE.Matrix4(), AHEAD = new V(0, 0, -1), NONE = []; // 매 프레임 다시 쓰는 임시 값
 const UP = new V(0, 1, 0), clamp = THREE.MathUtils.clamp;
 const bend = (y, d) => { const t = Math.max(0, (Math.abs(y) - 0.08) / 0.58); return [y - Math.sign(y) * d * 0.2 * t * t, d * 0.34 * t * t]; }; // 당긴 만큼 활대가 휘는 정도 [높이, 몸쪽]
 
@@ -41,7 +42,7 @@ export class Bow {
   groundY = -5;
   // targets(): [{ pos: Vector3(발 위치), vel: Vector3, r?, h?, body?(화살이 꽂힐 물체), hit(점, { head, power }) }]
   constructor(d, targets) {
-    this.d = d; this.stage = d.stage; this.targets = targets; this.shots = 0; this.hits = 0; this.power = 0; this.arrows = []; this.cool = 0; this.trail = [];
+    this.d = d; this.stage = d.stage; this.targets = targets; this.shots = 0; this.hits = 0; this.power = 0; this.arrows = []; this.cool = 0; this.trail = []; this.spare = []; this.best = new V(); this.sol = { p: new V(), v: new V(), target: null, spot: 0 };
     const S = this.stage.scene; this.mesh = bowMesh(); this.nocked = arrowMesh(); this.nocked.visible = false; this.mesh.add(this.nocked); S.add(this.mesh); this.proto = arrowMesh();
     const streak = new THREE.Mesh(new THREE.ConeGeometry(0.008, 1.5, 5, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.75), new THREE.MeshBasicMaterial({ color: '#fff4dc', transparent: true, opacity: 0.28, depthWrite: false })); streak.name = 'streak'; this.proto.add(streak);
     this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffe2a3', transparent: true, opacity: 0.75, depthWrite: false, fog: false }), DOTS); this.dots.frustumCulled = false; this.dots.visible = false; S.add(this.dots);
@@ -57,7 +58,7 @@ export class Bow {
   }
   twoHands() { return this.stage.xr && this.stage.hands.every((h) => h.src?.targetRayMode === 'tracked-pointer'); }
   handPos(h, out = new V()) { return (h.hold?.visible ? h.hold : h.obj).getWorldPosition(out); }
-  reset() { this.drawing = null; this.charging = false; this.power = 0; this.trail.length = 0; this.stage.aimZoom = 0; }
+  reset() { this.drawing = null; this.charging = false; this.power = 0; for (const s of this.trail) this.spare.push(s); this.trail.length = 0; this.stage.aimZoom = 0; }
   swap(h) { if (this.gone || !this.twoHands() || this.drawing || h === this.bowHand) return; this.bowHand = h; this.stage.pulse(h, 0.4, 40); audio.sfx('draw', 0.3); }
   note(text) { if (this.noted === text) return; this.noted = text; this.d.hud.tip(text); this.d.wait(3).then(() => { if (this.noted === text) { this.noted = null; this.d.hud.tip(); } }).catch(() => {}); }
 
@@ -71,68 +72,68 @@ export class Bow {
     audio.sfx('draw', 0.7);
   }
   up(h) {
-    if (this.gone || !(this.drawing ? h === this.drawing : this.charging)) return; const p = this.power, dir = this.steady(); this.reset();
+    if (this.gone || !(this.drawing ? h === this.drawing : this.charging)) return; const p = this.power, dir = this.steady().clone(); this.reset();
     if (p > MIN) this.fire(p, dir); else audio.sfx('draw', 0.25);
   }
   // 손을 놓는 순간의 흔들림을 빼기 위해 조금 전(약 0.06초)에 겨눈 방향으로 쏩니다
-  steady() { let left = 0.06; for (let i = this.trail.length - 1; i > 0; i--) if ((left -= this.trail[i].dt) <= 0) return this.trail[i].dir; return this.dir.clone(); }
+  steady() { let left = 0.06; for (let i = this.trail.length - 1; i > 0; i--) if ((left -= this.trail[i].dt) <= 0) return this.trail[i].dir; return this.dir; }
 
   update(dt) {
-    const m = this.mesh, s = this.stage; this.cool = Math.max(0, this.cool - dt); let want = new V(), roll = null;
+    const m = this.mesh, s = this.stage; this.cool = Math.max(0, this.cool - dt); const want = T1.set(0, 0, 0); let roll = null;
     if (this.twoHands()) {
       if (!this.bowHand?.src) this.bowHand = s.hands.find((h) => h.src.handedness === 'left') || s.hands[0]; const bh = this.bowHand;
       if (this.drawing && !this.drawing.src) this.reset();
       s.hands.forEach((h) => { h.ray.visible = false; h.grip.visible = h !== bh; }); this.handPos(bh, m.position); const ray = s.rayOf(bh).direction; want.copy(ray);
       if (this.drawing) {
-        const pull = m.position.clone().sub(this.handPos(this.drawing)), len = pull.length(), aim = THREE.MathUtils.smoothstep(len, 0.12, 0.34); want.lerp(pull.normalize(), aim).normalize();
+        const pull = T3.copy(m.position).sub(this.handPos(this.drawing, T2)), len = pull.length(), aim = THREE.MathUtils.smoothstep(len, 0.12, 0.34); want.lerp(pull.normalize(), aim).normalize();
         this.power += (clamp((len - this.from) / MAX, 0, 1) - this.power) * (1 - Math.exp(-28 * dt)); const step = Math.floor(this.power * 9); if (step !== this.step) { if (step > this.step) { s.pulse(this.drawing, 0.1 + this.power * 0.35, 16); s.pulse(bh, 0.06 + this.power * 0.15, 12); if (step % 3 === 0) audio.sfx('draw', 0.22); } this.step = step; }
       }
-      const q = new THREE.Quaternion(); bh.obj.getWorldQuaternion(q); roll = new V(0, 1, 0).applyQuaternion(q); // 손목을 기울이면 활도 기웁니다
+      bh.obj.getWorldQuaternion(TQ); roll = T2.set(0, 1, 0).applyQuaternion(TQ); // 손목을 기울이면 활도 기웁니다
     } else {
       if (this.drawing) this.reset(); const hand = s.xr ? s.hands.find((h) => h.src) : null; if (this.charging && s.xr && this.chargeHand && !this.chargeHand.src) this.reset();
       const ray = s.xr ? (hand ? s.rayOf(hand) : this.camRay()) : s.pointerRay(); if (this.charging) this.power = Math.min(1, this.power + dt / 0.8);
-      const c = s.camera, q = new THREE.Quaternion(), p = new V(); c.getWorldQuaternion(q); c.getWorldPosition(p); const tall = !s.xr && innerWidth < innerHeight, near = this.power * 0.1;
-      m.position.copy(p).add(new V(tall ? 0.06 : 0.2 - near, -0.16 + near * 0.6, tall ? -1.1 : -0.85).applyQuaternion(q)); want = ray.origin.clone().addScaledVector(ray.direction, 45).sub(m.position).normalize(); s.aimZoom = this.power;
+      const c = s.camera, q = TQ, p = T2; c.getWorldQuaternion(q); c.getWorldPosition(p); const tall = !s.xr && innerWidth < innerHeight, near = this.power * 0.1;
+      m.position.copy(p).add(T3.set(tall ? 0.06 : 0.2 - near, -0.16 + near * 0.6, tall ? -1.1 : -0.85).applyQuaternion(q)); want.copy(ray.origin).addScaledVector(ray.direction, 45).sub(m.position).normalize(); s.aimZoom = this.power;
       if (s.mode === 'desktop') { const k = 1 - Math.exp(-(4 - this.power * 2) * dt); s.look.yaw += (-s.pointer.x * 0.75 - s.look.yaw) * k; s.look.pitch += (s.pointer.y * 0.4 - 0.08 - s.look.pitch) * k; }
     }
     // 떨림 걸러내기: 많이 당길수록 더 차분하게 겨눕니다
     if (want.lengthSq() > 0.5) this.dir.lerp(want, 1 - Math.exp(-(s.xr ? 34 - this.power * 18 : 60) * dt)).normalize(); this.orient(this.dir, roll);
-    const ready = !!(this.drawing || this.charging); if (ready) { this.trail.push({ dt, dir: this.dir.clone() }); if (this.trail.length > 40) this.trail.shift(); }
+    const ready = !!(this.drawing || this.charging); if (ready) { const k = this.trail.length > 40 ? this.trail.shift() : this.spare.pop() || { dt: 0, dir: new V() }; k.dt = dt; k.dir.copy(this.dir); this.trail.push(k); }
     this.shown = ready ? this.power * MAX : (this.shown || 0) * Math.exp(-60 * dt); m.pull(ready || this.shown > 0.002 ? this.shown : 0); this.nocked.visible = ready; this.nocked.position.z = NOCK + this.power * MAX;
     this.preview(ready && this.power > MIN); this.fly(dt);
   }
-  camRay() { const o = new V(), n = new V(); this.stage.camera.getWorldPosition(o); this.stage.camera.getWorldDirection(n); return new THREE.Ray(o, n); }
+  camRay() { return this.stage.gaze(); }
   orient(dir, roll) { // 물체의 +Z 가 몸쪽을 향합니다
-    const z = dir.clone().negate(), up = roll ? roll.clone().multiplyScalar(0.55).add(UP) : UP.clone(), x = up.cross(z); if (x.lengthSq() < 1e-4) return; x.normalize(); this.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
+    const z = T4.copy(dir).negate(), x = T5; if (roll) x.copy(roll).multiplyScalar(0.55).add(UP); else x.copy(UP); x.cross(z); if (x.lengthSq() < 1e-4) return; x.normalize(); this.mesh.quaternion.setFromRotationMatrix(TM.makeBasis(x, T6.copy(z).cross(x), z));
   }
 
   // 겨눈 방향 가까이에 적이 있으면 그쪽으로 살짝 도와줍니다 (움직임과 낙차까지 계산)
   solve(power, dir) {
-    const W = this.d.W; W.updateWorldMatrix(true, false); const inv = W.matrixWorld.clone().invert(), p = this.mesh.position.clone().applyMatrix4(inv), aim = dir.clone().transformDirection(inv), speed = 24 + power * 28;
+    const W = this.d.W; W.updateWorldMatrix(true, false); const inv = TM.copy(W.matrixWorld).invert(), out = this.sol, p = out.p.copy(this.mesh.position).applyMatrix4(inv), aim = T4.copy(dir).transformDirection(inv), speed = 24 + power * 28;
     let best = null, target = null, spot = 0, bestA = THREE.MathUtils.degToRad(this.stage.xr ? 5.5 : 4);
     for (const t of this.targets()) for (const part of t.aim || [0.62, 0.92]) { // 가슴과 머리 가운데 겨눈 쪽
-      const flat = t.pos.clone(); flat.y += (t.h || 1.7) * part; const at = flat.clone(); if (flat.distanceToSquared(p) < 1) continue;
+      const flat = T5.copy(t.pos); flat.y += (t.h || 1.7) * part; const at = T6.copy(flat); if (flat.distanceToSquared(p) < 1) continue;
       for (let i = 0; i < 2; i++) { const time = at.distanceTo(p) / speed; at.copy(flat).addScaledVector(t.vel, time); at.y += 0.5 * G * time * time; }
-      const a = Math.min(flat.clone().sub(p).normalize().angleTo(aim), at.sub(p).normalize().angleTo(aim)); if (a < bestA) { bestA = a; best = at; target = t; spot = part; }
+      const a = Math.min(flat.sub(p).normalize().angleTo(aim), at.sub(p).normalize().angleTo(aim)); if (a < bestA) { bestA = a; best = this.best.copy(at); target = t; spot = part; }
     }
-    return { p, v: (best || aim).clone().multiplyScalar(speed), target, spot };
+    out.v.copy(best || aim).multiplyScalar(speed); out.target = target; out.spot = spot; return out;
   }
   preview(on) {
     this.dots.visible = on; if (!on) { this.mark.visible = false; return; }
-    const { p, v, target, spot } = this.solve(this.power, this.dir), W = this.d.W, M = new THREE.Matrix4(), at = new V(); let end = false;
-    for (let i = 0; i < DOTS; i++) { const t = 0.1 + i * 0.075; at.copy(v).multiplyScalar(t).add(p); at.y -= 0.5 * G * t * t; if (at.y < this.groundY) end = true; W.localToWorld(at); this.dots.setMatrixAt(i, M.makeScale(...Array(3).fill(end ? 0 : 0.014 + i * 0.0062)).setPosition(at)); }
+    const { p, v, target, spot } = this.solve(this.power, this.dir), W = this.d.W, M = TM, at = T5; let end = false;
+    for (let i = 0; i < DOTS; i++) { const t = 0.1 + i * 0.075; at.copy(v).multiplyScalar(t).add(p); at.y -= 0.5 * G * t * t; if (at.y < this.groundY) end = true; W.localToWorld(at); this.dots.setMatrixAt(i, M.makeScale(end ? 0 : 0.014 + i * 0.0062, end ? 0 : 0.014 + i * 0.0062, end ? 0 : 0.014 + i * 0.0062).setPosition(at)); }
     this.dots.instanceMatrix.needsUpdate = true; this.mark.visible = !!target; if (target) { at.copy(target.pos); at.y += (target.h || 1.7) * spot; W.localToWorld(at); this.mark.position.copy(at); const c = this.camRay().origin; this.mark.lookAt(c); this.mark.scale.setScalar(clamp(at.distanceTo(c) * 0.075, 0.7, 2.6) * (!target.aim && spot > 0.8 ? 0.55 : 1)); }
   }
   fire(power, dir) {
-    const { p, v } = this.solve(power, dir), mesh = this.proto.clone(); mesh.scale.setScalar(1.15); mesh.position.copy(p); mesh.traverse((o) => { if (o.isMesh && o.name !== 'streak') o.castShadow = true; }); this.d.cast.add(mesh);
+    const sol = this.solve(power, dir), p = sol.p.clone(), v = sol.v.clone(), mesh = this.proto.clone(); mesh.scale.setScalar(1.15); mesh.position.copy(p); mesh.traverse((o) => { if (o.isMesh && o.name !== 'streak') o.castShadow = true; }); this.d.cast.add(mesh);
     this.arrows.push({ mesh, p, v, power, age: 0, stuck: false }); this.shots++; this.cool = 0.22; audio.sfx('loose', 0.6 + power * 0.5); this.stage.hands.forEach((h) => this.stage.pulse(h, 0.4 + power * 0.5, 55)); if (this.arrows.length > 30) this.arrows.shift().mesh.removeFromParent();
   }
   stick(a, life) { a.stuck = true; a.age = Math.max(a.age, 9 - life); a.shake = 0.35; a.rest = a.mesh.quaternion.clone(); const s = a.mesh.getObjectByName('streak'); if (s) s.visible = false; }
   fly(dt) {
-    const seg = new V(), near = new V(), fwd = new V(0, 0, -1), list = this.arrows.some((a) => !a.stuck) ? this.targets() : [];
+    const seg = T1, near = T2, fwd = AHEAD; let list = NONE; for (const a of this.arrows) if (!a.stuck) { list = this.targets(); break; }
     for (const a of this.arrows) {
       a.age += dt; if (a.stuck) { if (a.shake > 0) { a.shake -= dt; a.mesh.quaternion.copy(a.rest); a.mesh.rotateX(Math.sin(a.shake * 95) * 0.09 * Math.max(0, a.shake)); } continue; } // 꽂힌 화살이 부르르 떱니다
-      const old = a.p.clone(); a.v.y -= G * dt; a.p.addScaledVector(a.v, dt); seg.copy(a.p).sub(old); a.mesh.quaternion.setFromUnitVectors(fwd, near.copy(a.v).normalize()); let got = null, first = 2; const flat = seg.x * seg.x + seg.z * seg.z || 1e-9;
+      const old = T3.copy(a.p); a.v.y -= G * dt; a.p.addScaledVector(a.v, dt); seg.copy(a.p).sub(old); a.mesh.quaternion.setFromUnitVectors(fwd, near.copy(a.v).normalize()); let got = null, first = 2; const flat = seg.x * seg.x + seg.z * seg.z || 1e-9;
       for (const t of list) { // 몸통을 세워 둔 기둥으로 보고, 화살이 지나간 선분과 가장 가까운 점을 잽니다
         const u = clamp(((t.pos.x - old.x) * seg.x + (t.pos.z - old.z) * seg.z) / flat, 0, 1), y = old.y + seg.y * u - t.pos.y, h = t.h || 1.7; if (Math.hypot(old.x + seg.x * u - t.pos.x, old.z + seg.z * u - t.pos.z) < (t.r || 0.4) && y > -0.05 && y < h + 0.08 && u < first) { first = u; got = { t, y, h }; }
       }
@@ -140,6 +141,6 @@ export class Bow {
       if (a.p.y < this.groundY) { const u = (old.y - this.groundY) / Math.max(1e-6, old.y - a.p.y); a.p.copy(old).addScaledVector(seg, clamp(u, 0, 1)); a.mesh.position.copy(a.p).addScaledVector(a.v, 0.62 / a.v.length()); a.mesh.position.y = this.groundY + 0.28 * Math.abs(a.v.y) / a.v.length() + 0.04; this.stick(a, 6); if (a.p.length() < 45) { audio.sfx('stick', clamp(9 / a.p.length(), 0.08, 0.6)); this.d.fx.burst(4, () => ({ p: [a.p.x, this.groundY + 0.04, a.p.z], v: [(Math.random() - 0.5) * 0.8, 0.8 + Math.random(), (Math.random() - 0.5) * 0.8], g: 5, life: 0.5, size: 0.07, c: '#a99572', a: 0.7 })); } continue; }
       a.mesh.position.copy(a.p);
     }
-    this.arrows = this.arrows.filter((a) => { if (a.age > 9 || a.p.lengthSq() > 40000) { a.mesh.removeFromParent(); return false; } return true; });
+    for (let i = this.arrows.length; i--; ) { const a = this.arrows[i]; if (a.age > 9 || a.p.lengthSq() > 40000) { a.mesh.removeFromParent(); this.arrows.splice(i, 1); } }
   }
 }

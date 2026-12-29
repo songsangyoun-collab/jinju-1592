@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 const FONT = '"Gowun Dodum","Noto Sans KR","Malgun Gothic",sans-serif', SERIF = '"Gowun Batang","Noto Serif KR","Batang",serif';
+const TP = new THREE.Vector3(), TF = new THREE.Vector3(), RC = new THREE.Raycaster(), HITS = [];
 
 function board(w, h, px = 1024) {
   const c = document.createElement('canvas'); c.width = px; c.height = Math.round((px * h) / w);
@@ -26,6 +27,7 @@ export class Hud {
     this.panel = board(1.5, 1.0); this.panel.mesh.renderOrder = 910; stage.scene.add(this.panel.mesh);
     this.veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
     this.veil.renderOrder = 1000; this.veil.visible = false; stage.camera.add(this.veil);
+    this.warn = board(1.3, 0.62); this.warn.mesh.renderOrder = 1100; this.warn.mesh.position.set(0, 0, -1.3); stage.camera.add(this.warn.mesh); this.dom.alarm = document.querySelector('#alarm');
     this.yaw = 0; this.buttons = [];
   }
   get flat() { return this.stage.mode === 'desktop' || this.stage.mode === 'gyro'; }
@@ -47,6 +49,12 @@ export class Hud {
   }
   tip(text) { this.strip(this.hint, this.dom.hint, text, 'rgba(255,201,121,.95)', '#23170a'); }
   score(text) { this.strip(this.info, this.dom.info, text, 'rgba(12,16,24,.8)', '#f6f1e6'); }
+
+  // 위험 경고: 무엇보다 앞에, 보는 방향을 따라다닙니다
+  alarm(title, body) {
+    const el = this.dom.alarm, { g, c, t, mesh } = this.warn; el.hidden = !(title && this.flat); el.querySelector('b').textContent = title || ''; el.querySelector('span').textContent = body || ''; mesh.visible = !!title && !this.flat; if (!title || this.flat) return;
+    g.clearRect(0, 0, c.width, c.height); g.fillStyle = 'rgba(150,20,12,.96)'; round(g, 8, 8, c.width - 16, c.height - 16, 44); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 8; g.stroke(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.font = `700 92px ${FONT}`; g.fillText(title, 512, 118, 930); g.font = `48px ${FONT}`; wrap(g, body, 880).slice(0, 5).forEach((l, i) => g.fillText(l, 512, 226 + i * 64)); t.needsUpdate = true;
+  }
 
   // 선택지 판. 고른 번호를 돌려줍니다.
   async choose(title, body, options) {
@@ -70,7 +78,7 @@ export class Hud {
     return new Promise((res) => { this.pick = res; this.cancelChoice = () => { mesh.visible = false; this.pick = null; }; });
   }
   hitButton(ray) {
-    if (!this.panel.mesh.visible) return -1; const rc = new THREE.Raycaster(ray.origin, ray.direction), hit = rc.intersectObject(this.panel.mesh)[0]; if (!hit) return -1;
+    if (!this.panel.mesh.visible) return -1; HITS.length = 0; RC.ray.copy(ray); const hit = RC.intersectObject(this.panel.mesh, false, HITS)[0]; if (!hit) return -1;
     const x = hit.uv.x * this.panel.c.width, y = (1 - hit.uv.y) * this.panel.c.height; return this.buttons.findIndex((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h);
   }
   press(ray) {
@@ -84,7 +92,7 @@ export class Hud {
     if (this.fade) { const f = this.fade; f.t += dt; const k = Math.min(1, f.t / f.sec); this.veil.material.opacity = f.from + (f.to - f.from) * k; this.veil.visible = this.veil.material.opacity > 0.002; if (k === 1) this.fade = null; }
     if (this.flat) return;
     // 자막은 고개를 많이 돌렸을 때만 천천히 따라옵니다 (멀미 방지)
-    const cam = this.stage.camera, p = new THREE.Vector3(), f = new THREE.Vector3(); cam.getWorldPosition(p); cam.getWorldDirection(f);
+    const cam = this.stage.camera, p = TP, f = TF; cam.getWorldPosition(p); cam.getWorldDirection(f);
     const want = Math.atan2(-f.x, -f.z), diff = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); if (Math.abs(diff) > 0.38) this.chase = true; if (Math.abs(diff) < 0.04) this.chase = false;
     if (this.chase) this.yaw += diff * (1 - Math.exp(-4 * dt)); this.follow.position.lerp(p, 1 - Math.exp(-8 * dt)); this.follow.rotation.y = this.yaw;
     if (this.panel.mesh.visible) { let h = -1; for (const r of this.stage.rays()) h = Math.max(h, this.hitButton(r)); if (h !== this.hover) { this.hover = h; this.draw(); } }

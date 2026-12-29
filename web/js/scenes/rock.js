@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { cast } from '../people.js';
 import { Kit, rand, rock, glow } from '../kit.js';
-import { mountains, pavilion, river, uiamRock, trees, petals, place, lantern } from '../world.js';
+import { U } from '../gfx.js';
+import { boulders, mountains, pavilion, river, uiamRock, trees, petals, place, lantern } from '../world.js';
 
 const WATER = -1.25, RZ = -6.6;
 
@@ -14,7 +15,10 @@ function flower() {
 function pool() { // 가장자리가 스러지는 강물
   const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), r = g.createRadialGradient(n / 2, n / 2, n * 0.12, n / 2, n / 2, n / 2); r.addColorStop(0, 'rgba(24,52,74,1)'); r.addColorStop(0.7, 'rgba(34,70,94,.94)'); r.addColorStop(1, 'rgba(60,100,120,0)'); g.fillStyle = r; g.fillRect(0, 0, n, n);
   g.globalCompositeOperation = 'source-atop'; for (let i = 0; i < 260; i++) { g.strokeStyle = `rgba(200,225,240,${Math.random() * 0.22})`; g.beginPath(); const x = Math.random() * n, y = Math.random() * n, w = 5 + Math.random() * 18; g.moveTo(x, y); g.quadraticCurveTo(x + w / 2, y - 2.5, x + w, y); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.CircleGeometry(5.2, 64).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ map: t, transparent: true, shininess: 90, specular: '#9fc0d6' })); m.material.userData.own = true; let a = 0; m.tick = (dt) => { a += dt; m.rotation.y = Math.sin(a * 0.25) * 0.05; m.scale.setScalar(1 + Math.sin(a * 0.7) * 0.012); }; return m;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.CircleGeometry(5.2, 64).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ map: t, transparent: true, shininess: 90, specular: '#9fc0d6' })); m.material.userData.own = true; m.userData.mirror = true;
+  m.material.onBeforeCompile = (s) => { Object.assign(s.uniforms, { gRefl: U.refl, gReflK: U.reflK, gReflM: U.reflM }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gW;').replace('#include <project_vertex>', '#include <project_vertex>\ngW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 gW; uniform sampler2D gRefl; uniform float gReflK; uniform mat4 gReflM;').replace('#include <opaque_fragment>', 'if (gReflK > 0.) { vec4 m = gReflM * vec4(gW, 1.); vec4 g = texture2D(gRefl, m.xy / m.w + vec2(sin(gW.x * 9. + gW.z * 4.), sin(gW.z * 13.)) * .006); outgoingLight = mix(outgoingLight, min(g.rgb, vec3(4.)), g.a * gReflK * .55); }\n#include <opaque_fragment>'); }; // 인물과 바위가 물에 비칩니다
+  let a = 0; m.tick = (dt) => { a += dt; m.rotation.y = Math.sin(a * 0.25) * 0.05; m.scale.setScalar(1 + Math.sin(a * 0.7) * 0.012); }; return m;
 }
 
 function moonMap() { // 얼룩진 보름달과 달무리
@@ -28,9 +32,10 @@ export function build(d) {
   d.water = d.add(place(river({ w: 420, d: 170, tint: '#22395c', fog: sky.fog, dark: true }), 0, WATER, -87.4)); d.add(place(mountains({ color: '#1d2a47', from: -1.7, to: 1.7, h: 40, r: 190 }), 0, WATER, 0));
   const k = new Kit(); // 강기슭과 벼랑
   k.box(60, 2.4, 14, '#5d5a50', { p: [0, -1.2, 4.4], jitter: 0.1 });
-  for (let i = 0; i < 46; i++) { const x = rand(-28, 28); k.add(new THREE.IcosahedronGeometry(rand(0.4, 1.1), 1), '#6c675b', { p: [x, rand(-1.3, -0.5), -2.9 + rand(-0.4, 0.6)], s: [1.3, 0.8, 1], r: [0, rand(0, 3), 0], shade: 0.4, jitter: 0.12 }); }
-  for (let i = 0; i < 26; i++) k.add(new THREE.IcosahedronGeometry(rand(2, 3.6), 1), '#5a564d', { p: [-22 + rand(-9, 7), rand(-1, 5), 1 + rand(-4, 5)], s: [1, 1.3, 1], r: [rand(0, 3), rand(0, 3), 0], shade: 0.5, jitter: 0.14 });
-  d.add(k.mesh(rock));
+  const B = []; for (let i = 0; i < 46; i++) { const r = rand(0.4, 1.1); const x = rand(-28, 28); B.push([x, rand(-1.3, -0.6), -2.9 + rand(-0.4, 0.6), [r * 1.3, r * 0.8, r], [0, rand(0, 6), 0], '#6c675b']); }
+  B.forEach((b) => { if (Math.abs(b[0]) < 4.5) { b[1] = rand(-0.62, -0.42); b[3] = [rand(0.5, 0.8), rand(0.32, 0.42), rand(0.35, 0.5)]; } }); for (let x = -4.4; x < 4.5; x += 0.8) B.push([x + rand(-0.2, 0.2), rand(-0.4, -0.3), -2.62 + rand(-0.15, 0.1), [rand(0.45, 0.65), rand(0.3, 0.38), rand(0.3, 0.45)], [0, rand(0, 6), 0], '#6c675b']); // 관람객 앞은 낮게
+  for (let i = 0; i < 26; i++) { const r = rand(2, 3.6); B.push([-22 + rand(-9, 7), rand(-1, 5), 1 + rand(-4, 5), [r, r * 1.3, r], [rand(-0.4, 0.4), rand(0, 6), 0], '#5a564d']); }
+  d.add(k.mesh(rock)); d.add(boulders(B));
   const pv = d.add(place(pavilion({ inside: false }), -21, 9.6, 1, 0.5)); pv.scale.setScalar(0.85);
   for (const [x, z] of [[-25, -2], [-21, -3.4], [-17, -5]]) d.add(place(lantern('#ff9f45', 1.7), x, 11.5, z));
   d.add(trees([[-11, 5, 1.4, 0], [12, 4, 1.7, 0], [17, 6, 1.5, 0], [-15, -1, 1, 5], [8, 9, 1.4, 0]]));
@@ -42,6 +47,7 @@ export function build(d) {
     g.setAttribute('color', new THREE.BufferAttribute(c, 4)); const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }); m.userData.own = true;
     const foam = d.add(place(new THREE.Mesh(g, m), 0, WATER + 0.025, RZ), d.cast); foam.userData.flat = true; let t = 0; d.tick((dt) => { t += dt; const k = 1 + Math.sin(t * 1.3) * 0.018; foam.scale.set(2.25 * k, 1, 2 * k); m.opacity = 0.5 + Math.sin(t * 1.3 + 1) * 0.14; });
   }
+  d.shafts([[-0.3, WATER, RZ - 0.6, 1.7, 26, 0.13], [2.6, WATER, RZ - 3, 1.1, 26, 0.09], [-3.4, WATER, RZ - 2.4, 1, 26, 0.08]], { color: '#b9cdf5', dir: [52, 88, -215] }); // 달빛
   if (d.real) { d.viewer(0, WATER, 0); d.add(place(pool(), 0, WATER + 0.02, RZ), d.cast); } // 현실 배경: 땅 위에 남강 물결을 둥글게 펼치고 바위를 세웁니다
   d.pair = new THREE.Group(); d.pair.position.set(0, 0, RZ); d.cast.add(d.pair);
   const put = (p, x, z, yaw, pose) => { p.at(x, 0.02, z, yaw).play(pose); p.update(0, 1); d.pair.add(p); d.people.push(p); return p; };

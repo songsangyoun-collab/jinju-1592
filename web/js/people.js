@@ -8,7 +8,7 @@ import { armor, cloth, jeogori, once, shell, softShadow, strands, topCloth } fro
 
 const HAIR = '#17130f', WHITE = '#e9e2d2', IRON = '#474d58', GOLD = '#b98d3a';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), DOWN = V(0, -1, 0);
-const steel = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#5a5a5a', shininess: 45, side: THREE.DoubleSide });
+const steel = grain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { scale: 5, stain: 0.2, grain: 0.2, bump: 0.1, spec: 0.35, metal: 0.6, rough: 0.34, rvar: 0.45 }); // 투구 쇠
 const shadowGeo = new THREE.PlaneGeometry(1.15, 1).rotateX(-Math.PI / 2); shadowGeo.userData.shared = true;
 
 // ── 모델 불러오기 ──
@@ -132,14 +132,14 @@ export class Person extends THREE.Group {
     const T = (this.T = models[(o.lo && models[o.model + '_lo'] ? o.model + '_lo' : o.model) || 'man']); if (!T) throw new Error('인물 모델을 먼저 불러와야 합니다');
     this.body = new THREE.Group(); this.model = new THREE.Group(); this.add(this.body); this.body.add(this.model);
     this.s = ((o.tall || 1.66) * (o.size || 1)) / T.height; this.model.scale.setScalar(this.s);
-    const root = clone(T.scene); this.model.add(root); this.b = {}; this.faces = [];
+    const root = clone(T.scene); this.model.add(root); this.b = {}; this.faces = []; this.fine = []; this.near = true;
     root.traverse((m) => { if (m.isBone) this.b[m.name] = m; else if (m.isSkinnedMesh) { // 부위마다 따로 계산하지 않게 뼈대를 함께 씁니다
       const id = m.skeleton.bones.map((b) => b.name).join() + m.skeleton.boneInverses.map((x) => x.elements[12].toFixed(4) + x.elements[13].toFixed(4)).join(), one = ((this.skeletons ||= {})[id] ||= m.skeleton); if (one !== m.skeleton) m.bind(one, m.bindMatrix); this.dress(m, kindOf(m)); } });
     this.r = Object.fromEntries(JOINTS.map((n) => [n, V()])); this.w = Object.fromEntries([...JOINTS, 'neck'].map((n) => [n, Q()]));
     // 손에 쥐는 물건과 모자를 다는 자리: 축은 항상 몸 기준(위 +Y, 앞 +Z)
     this.j = { head: this.mount('head', T.head, T.hs), foreL: this.mount('hand_l', T.palm.l, 1 / this.s), foreR: this.mount('hand_r', T.palm.r, 1 / this.s) };
     if (o.hat) { const key = ['hat', o.hat, o.old, o.helm, o.flap, o.bandColor, o.pin].join(), h = new THREE.Mesh(once(key, () => { const g = hatKit(o).geometry(); g.userData.shared = true; return g; }), o.mat || (/helmet|kabuto|jingasa/.test(o.hat) ? steel : paint)); if (/helmet|kabuto|jingasa|jeonrip|band/.test(o.hat)) { h.scale.set(1.04, 1, 1.13); h.position.z = 0.008; } this.j.head.add(h); }
-    this.outfit(o, T);
+    this.outfit(o, T); root.traverse((m) => { if (m.isSkinnedMesh && m.visible && /lashes|brows|eyes|shoe|ribbon/.test(m.name)) this.fine.push(m); });
     this.grip = { l: 0.35, r: 0.35 }; this.fingers();
     if (!o.noShadow) { this.shadow = new THREE.Mesh(shadowGeo, once('shadowMat', () => new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false }))); this.shadow.position.y = 0.012; this.shadow.renderOrder = 1; this.shadow.scale.setScalar(o.skirt === 'chima' ? 1.15 : 0.95); this.add(this.shadow); }
     this.t = rand(0, 10); this.nextBlink = rand(0.5, 4); this.pose = 'idle'; this.path = null; this.faceY = null; this.view = null; this.lip = null; this.mouth = 0;
@@ -153,7 +153,7 @@ export class Person extends THREE.Group {
     if (m.morphTargetDictionary) this.faces.push(m);
     if (o.mat) { if (/lashes|brows|beard/.test(kind)) m.visible = false; m.material = o.mat; return; }
     const map = m.material.map, bone = T.bone, n = bone.neck_01.p, flat = (b) => [bone[b].p.x / T.k * 0.965, (n.y - bone[b].p.y) / T.k * 0.965];
-    if (kind === 'skin') m.material = once(['skin', map.uuid, o.tan, o.old].join(), () => grain(new THREE.MeshStandardMaterial({ map, color: o.tan || (o.old ? '#cfe0dc' : o.female ? '#fdeae0' : '#f3dccb'), roughness: o.female ? 0.52 : 0.58, metalness: 0, vertexColors: !!m.geometry.attributes.color }), { scale: 9, stain: 0.035, grain: 0.03, bump: 0.012, fuzz: 0.5 })); // 살결
+    if (kind === 'skin') m.material = once(['skin', map.uuid, o.tan, o.old].join(), () => grain(new THREE.MeshStandardMaterial({ map, color: o.tan || (o.old ? '#cfe0dc' : o.female ? '#fdeae0' : '#f3dccb'), roughness: o.female ? 0.52 : 0.58, metalness: 0, vertexColors: !!m.geometry.attributes.color }), { scale: 9, stain: 0.035, grain: 0.03, bump: 0.012, fuzz: 0.5, sss: ['#ff5a3a', 0.55], spec: 0.022, rough: 0.55, sun: 0 })); // 살결
     else if (kind === 'eyes') m.material = once('e' + map.uuid, () => { const e = new THREE.MeshPhongMaterial({ map, specular: '#888', shininess: 120, alphaTest: 0.05 }); e.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.05, 0.98, 0.92), diffuseColor.rgb, 0.18);'); }; return e; });
     else if (kind === 'brows' || kind === 'lashes') m.material = once('b' + map.uuid + o.old, () => new THREE.MeshLambertMaterial({ map, color: o.old && kind === 'brows' ? '#cfcac0' : '#ffffff', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     else if (kind === 'hair') { if (/helmet|kabuto|jingasa/.test(o.hat)) m.visible = false; m.material = once('h' + !!o.old, () => new THREE.MeshPhongMaterial({ color: o.old ? '#b9b5ac' : HAIR, vertexColors: true, transparent: true, specular: '#2b2622', shininess: 28 })); } else if (kind === 'beard') { m.visible = !!o.beard; m.material = once('bd' + !!o.old, () => new THREE.MeshLambertMaterial({ color: o.old ? '#d6d2c8' : '#1d1713', map: strands(), transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 2; } else if (kind === 'top') m.material = topCloth(jeogori({ under: o.armor, top: o.top || WHITE, sleeve: o.sleeve, collar: o.collar, cuff: o.cuff || o.bracer }, flat('upperarm_l'), flat('hand_l'), T.lo));
@@ -184,6 +184,8 @@ export class Person extends THREE.Group {
   }
   fingers() { for (const c of this.T.curl) this.b[c.id].quaternion.copy(this.T.bone[c.id].local).multiply(q1.setFromAxisAngle(c.axis, this.grip[c.s] * (c.i === 1 ? 0.8 : 1))); }
 
+  // 멀리 있으면 속눈썹·신발 같은 잔부분을 그리지 않습니다 (헤드셋에서 그리는 횟수를 줄임)
+  lod(near) { if (near === this.near) return; this.near = near; for (const m of this.fine) m.visible = near; }
   play(pose) { this.pose = pose; return this; }
   at(x, y, z, yaw) { this.position.set(x, y, z); if (yaw !== undefined) { this.rotation.y = yaw; this.faceY = null; } return this; }
   face(x, z) { this.faceY = Math.atan2(x - this.position.x, z - this.position.z); return this; }
@@ -234,9 +236,9 @@ export class Person extends THREE.Group {
   }
   // 관절 회전을 실제 뼈대로 옮깁니다
   pose3d() {
-    const w = this.w, r = this.r, rot = (n) => q1.setFromEuler(e1.set(r[n].x, r[n].y, r[n].z)), B = this.T.bone, A = this.T.align, W = (this.W ||= {});
+    const w = this.w, r = this.r, rot = (this.rot ||= (n) => q1.setFromEuler(e1.set(r[n].x, r[n].y, r[n].z))), B = this.T.bone, A = this.T.align, W = (this.W ||= {});
     w.torso.copy(rot('torso')); w.neck.copy(ID).slerp(rot('head'), 0.45).premultiply(w.torso); w.head.copy(w.torso).multiply(rot('head'));
-    for (const s of ['L', 'R']) { w['arm' + s].copy(w.torso).multiply(rot('arm' + s)); w['fore' + s].copy(w['arm' + s]).multiply(rot('fore' + s)); w['leg' + s].copy(rot('leg' + s)); w['shin' + s].copy(w['leg' + s]).multiply(rot('shin' + s)); }
+    for (const s of SIDES) { w['arm' + s].copy(w.torso).multiply(rot('arm' + s)); w['fore' + s].copy(w['arm' + s]).multiply(rot('fore' + s)); w['leg' + s].copy(rot('leg' + s)); w['shin' + s].copy(w['leg' + s]).multiply(rot('shin' + s)); }
     for (const [name, j, part] of DRIVE) {
       const b = B[name], world = (W[name] ||= Q()); world.copy(part < 1 ? q2.copy(ID).slerp(w[j], part) : w[j]); if (A[name]) world.multiply(A[name]); world.multiply(b.q);
       this.b[name].quaternion.copy(q2.copy(W[b.parent] || B[b.parent]?.q || ID).invert()).multiply(world);
@@ -247,11 +249,11 @@ export class Person extends THREE.Group {
     if ((this.nextBlink -= dt) < -0.16) this.nextBlink = rand(1.8, 5.5);
     const blink = this.nextBlink < 0 ? S(Math.min(1, -this.nextBlink / 0.16) * PI) : 0;
     this.mouth = damp(this.mouth, this.lip ? this.lip() : f.open || 0, 22, snap ? 1 : dt);
-    const v = { blink: Math.max(blink, f.blink || 0), open: this.mouth * 0.55, smile: damp(this.sm || 0, f.smile || (o.fierce ? 0 : o.female ? 0.32 : 0.2), 4, dt), frown: damp(this.fr || 0, f.frown ?? (o.fierce ? 0.5 : o.female ? -0.3 : 0), 4, dt) }; this.sm = v.smile; this.fr = v.frown;
+    const v = (this.mood ||= { blink: 0, open: 0, smile: 0, frown: 0 }); v.blink = Math.max(blink, f.blink || 0); v.open = this.mouth * 0.55; v.smile = damp(v.smile, f.smile || (o.fierce ? 0 : o.female ? 0.32 : 0.2), 4, dt); v.frown = damp(v.frown, f.frown ?? (o.fierce ? 0.5 : o.female ? -0.3 : 0), 4, dt);
     for (const m of this.faces) for (const n in v) { const i = m.morphTargetDictionary[n]; if (i !== undefined) m.morphTargetInfluences[i] = v[n]; }
   }
 }
-const ZERO = [0, 0, 0];
+const ZERO = [0, 0, 0], SIDES = ['L', 'R'];
 
 // ── 소품 ──
 export function spear() { const k = new Kit().cyl(0.014, 0.014, 2.3, '#5c3b22', { p: [0, 0.15, 0] }); k.add(new THREE.ConeGeometry(0.028, 0.24, 6), '#c9ced6', { p: [0, 1.4, 0] }); k.ball(0.045, '#b52a25', { p: [0, 1.25, 0], s: [1, 1.3, 1] }); const m = k.mesh(); m.rotation.x = 1.55; return m; }

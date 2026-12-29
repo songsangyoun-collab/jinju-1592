@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { cast, cup } from '../people.js';
 import { Kit, rand, glow } from '../kit.js';
-import { mountains, pavilion, river, table, lantern, drum, gayageum, place, Flag, trees } from '../world.js';
+import { contacts } from '../gfx.js';
+import { mountains, pavilion, river, table, lanterns, drum, gayageum, place, Flag, trees } from '../world.js';
 
 export function build(d) {
   const sky = d.sky('dusk'), low = -9; d.viewer(0, 0, 3.5);
@@ -10,16 +11,19 @@ export function build(d) {
   d.add(place(river({ w: 420, d: 130, tint: '#4a4f74', fog: sky.fog, sun: [-0.62, 0.2, -0.75] }), 0, low, -76));
   const far = new Kit().box(420, 2, 60, '#4c4a45', { p: [0, low - 0.2, -168] }).box(420, 1, 80, '#5c5546', { p: [0, low + 5.6, 32] }).box(420, 7, 6, '#696253', { p: [0, low + 2.4, -9], r: [0.35, 0, 0] }); d.add(far.mesh());
   d.add(trees([[-15, 2, 1.6, -3.3], [15, 1, 1.7, -3.3], [-17, -5, 1.3, -4], [17, -6, 1.5, -4], [-13, 12, 1.5, -3.3], [13, 13, 1.6, -3.3]]));
-  for (const x of [-5.9, -3, 3, 5.9]) for (const z of [-4.2, 0.5]) d.add(place(lantern('#ffb04d', 0.95), x, d.real ? 0.02 : 2.45, z), d.cast); // 현실에서는 매달 곳이 없어 바닥에 둡니다
+  const L = []; for (const x of [-5.9, -3, 3, 5.9]) for (const z of [-4.2, 0.5]) L.push([x, d.real ? 0.02 : 2.45, z, 0.95]); d.add(lanterns(L, '#ffb04d'), d.cast); // 현실에서는 매달 곳이 없어 바닥에 둡니다
   if (d.real) { const m = new Kit(); for (let i = 0; i < 9; i++) m.box(8.6, 0.012, 0.56, i % 2 ? '#b59b62' : '#a98e56', { p: [0, 0.006, -4.6 + i * 0.57], shade: 0 }); d.add(m.mesh(), d.cast); } // 돗자리
   for (const x of [-7.9, 7.9]) d.add(place(new Flag('#7d2a27', { pole: 3.2 }), x, -1.2, -5.6));
 
   for (const x of [-2.6, 2.6]) { const l = new THREE.PointLight('#ffb56a', d.real ? 2 : 6.5, 12, 1.5); l.position.set(x, d.real ? 0.5 : 2, 1.5); d.add(l, d.cast); } // 등불 빛
-  d.lord = d.person(cast.shogun(), 0, 0.02, -3.9, 0, 'drink'); d.lord.hold(cup()); d.add(place(table(), 0, 0, -3.05), d.cast);
+  d.lord = d.person(cast.shogun(), 0, 0.02, -3.9, 0, 'drink'); d.lord.hold(cup()); const T = [[0, -3.05]];
   d.guests = [];
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
-    const z = -2.7 + i * 1.75, big = i === 0, q = d.person((big ? cast.shogun : cast.raider)({ lo: !big, hat: 'chonmage', armor: big ? '#3b2a33' : '#4a4238', size: 1 }), s * 3.5, 0.02, z, -s * Math.PI / 2, 'drink'); q.hold(cup()); d.guests.push(q); d.add(place(table(), s * 2.72, 0, z), d.cast);
+    const z = -2.7 + i * 1.75, big = i === 0, q = d.person((big ? cast.shogun : cast.raider)({ lo: !big, hat: 'chonmage', armor: big ? '#3b2a33' : '#4a4238', size: 1 }), s * 3.5, 0.02, z, -s * Math.PI / 2, 'drink'); q.hold(cup()); d.guests.push(q); T.push([s * 2.72, z]);
   }
+  { const g = table(), m = new THREE.InstancedMesh(g.geometry, g.material, T.length), M = new THREE.Matrix4(); T.forEach(([x, z], i) => m.setMatrixAt(i, M.makeTranslation(x, 0, z))); d.add(m, d.cast); } // 소반은 한 번에 그립니다
+  d.add(contacts([...T.map(([x, z]) => [x, 0, z, 0.95, 0.95]), [-5.05, 0, -3.25, 0.8, 0.8], [5.1, 0, -3.25, 0.5, 1.7, 0.55]]), d.cast);
+  d.shafts([[-3.6, 0, -2.6, 0.75, 9, 0.2], [-1.3, 0, -3.3, 0.6, 9, 0.16], [-5.6, 0, -1.2, 0.8, 9, 0.18], [1.4, 0, -4.2, 0.7, 9, 0.14]], { color: '#ffb27d' }); d.drift(260, { color: '#ffd9a6', size: 0.011, fall: 0.03, wind: 0.05, alpha: 0.75, box: [13, 3.6, 10] }); // 햇살 속 먼지
   d.band = [d.person(cast.woman({ lo: true, top: '#dbe3d2', bottom: '#3f5f6e' }), -5.6, 0.02, -3.6, 1.0, 'drum'), d.person(cast.woman({ lo: true, top: '#e8d3c3', bottom: '#6b4a72' }), 5.6, 0.02, -3.6, -1.0, 'strum')];
   d.add(place(drum(), -5.05, 0, -3.25, 1.0), d.cast); d.add(place(gayageum(), 5.1, 0.02, -3.25, 0.55), d.cast);
   d.dancers = [-1.35, 1.35].map((x, i) => d.person(cast.nongae({ top: i ? '#d9e4dc' : '#e6dcec', bottom: i ? '#3f6f74' : '#56518a', collar: '#5a4a80', ribbon: '#5a4a80', sleeve: i ? '#d9e4dc' : '#e6dcec' }), x, 0, -1.5, 0, 'dance'));

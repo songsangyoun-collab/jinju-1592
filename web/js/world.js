@@ -1,6 +1,8 @@
 // 1592년 진주성의 풍경: 하늘, 땅, 강, 산, 성벽, 공북문, 촉석루, 의암, 소품
 import * as THREE from 'three';
+import { mergeVertices } from '../vendor/three/BufferGeometryUtils.js';
 import { Kit, paint, paintFlat, rock, glow, rand, pick } from './kit.js';
+import { ENV_GLSL, U, bakeSky, contacts, envUniforms } from './gfx.js';
 import { cards, chiseled, grain, leafMat, noiseMap } from './surface.js';
 
 const PI = Math.PI;
@@ -9,25 +11,27 @@ const RED = '#7f4639', GREEN = '#45695d', TILE = '#3d4247';
 
 // ── 시간대별 분위기 ──
 export const MOODS = {
-  day:   { top: '#4d86b8', bottom: '#dfe6dc', sun: '#fff1cf', hemi: '#dbe8f2', ground: '#8d8161', hemiI: 1.7, sunI: 2.3, dir: [0.5, 0.8, 0.45], stars: 0, cloud: 0.5 },
-  war:   { top: '#4b4450', bottom: '#cf8a63', sun: '#ffd0a4', hemi: '#dcc6bd', ground: '#6e5b50', hemiI: 1.95, sunI: 2.2, dir: [-0.6, 0.38, 0.5], stars: 0, cloud: 0.85 },
-  battle:{ top: '#5d6f82', bottom: '#dcc09a', sun: '#ffe0ae', hemi: '#d8d2c8', ground: '#75664c', hemiI: 1.6, sunI: 2.1, dir: [0.7, 0.55, 0.4], stars: 0, cloud: 0.8 },
-  dusk:  { top: '#2b2f55', bottom: '#dd8a63', sun: '#ffb27d', hemi: '#b9a3bd', ground: '#7a625a', hemiI: 1.9, sunI: 1.5, dir: [-0.7, 0.3, -0.4], stars: 0.35, cloud: 0.6 },
-  night: { top: '#0a1128', bottom: '#2f4468', sun: '#b9cdf5', hemi: '#7f95c4', ground: '#262b3d', hemiI: 1.35, sunI: 1.25, dir: [0.35, 0.6, 0.55], stars: 1, cloud: 0.3 },
+  day:   { top: '#4d86b8', bottom: '#dfe6dc', sun: '#fff1cf', hemi: '#dbe8f2', ground: '#8d8161', hemiI: 1.7, sunI: 2.3, dir: [0.5, 0.8, 0.45], stars: 0, cloud: 0.5, disc: 9 },
+  war:   { top: '#4b4450', bottom: '#cf8a63', sun: '#ffd0a4', hemi: '#dcc6bd', ground: '#6e5b50', hemiI: 1.95, sunI: 2.2, dir: [-0.6, 0.38, 0.5], stars: 0, cloud: 0.85, disc: 4 },
+  battle:{ top: '#5d6f82', bottom: '#dcc09a', sun: '#ffe0ae', hemi: '#d8d2c8', ground: '#75664c', hemiI: 1.6, sunI: 2.1, dir: [0.7, 0.55, 0.4], stars: 0, cloud: 0.8, disc: 7 },
+  dusk:  { top: '#2b2f55', bottom: '#dd8a63', sun: '#ffb27d', hemi: '#b9a3bd', ground: '#7a625a', hemiI: 1.9, sunI: 1.5, dir: [-0.7, 0.3, -0.4], stars: 0.35, cloud: 0.6, disc: 6 },
+  night: { top: '#0a1128', bottom: '#2f4468', sun: '#b9cdf5', hemi: '#7f95c4', ground: '#262b3d', hemiI: 1.35, sunI: 1.25, dir: [0.35, 0.6, 0.55], stars: 1, cloud: 0.3, disc: 0 },
 };
 
 const skyVert = 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }';
-const skyFrag = `varying vec3 d; uniform vec3 top,bottom,sun,dir; uniform float stars,cloud,t; uniform sampler2D gMap;
+const skyColor = `uniform vec3 top,bottom,sun,dir; uniform float stars,cloud,t,disc; uniform sampler2D gMap;
 float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
-void main(){ vec3 n=normalize(d); float y=max(n.y,0.); vec3 c=mix(bottom,top,pow(min(y*1.25,1.),.62));
+vec3 skyColor(vec3 n){ float y=max(n.y,0.); vec3 c=mix(bottom,top,pow(min(y*1.25,1.),.62));
  float s=max(dot(n,normalize(dir)),0.);
  if(stars>.01){ vec3 q=n*120., b=floor(q); float r=h(b), a=smoothstep(.34,.0,length(q-b-.5))*step(.972,r)*(.35+.65*h(b+7.)); c+=vec3(.95,.97,1.)*a*stars*smoothstep(.03,.35,n.y)*1.3; }
  // 구름: 하늘에 펼친 잡음 두 겹
- vec2 p=n.xz/(n.y+.16); float a=texture2D(gMap,p*.075+vec2(t*.0011,0.)).r*.62+texture2D(gMap,p*.21-vec2(0.,t*.0016)).r*.28+texture2D(gMap,p*.6).g*.1;
+ vec2 p=n.xz/(n.y+.16); float a=textureLod(gMap,p*.075+vec2(t*.0011,0.),0.).r*.62+textureLod(gMap,p*.21-vec2(0.,t*.0016),1.).r*.28+textureLod(gMap,p*.6,2.).g*.1;
  float k=smoothstep(.66-cloud*.24,.92-cloud*.18,a)*smoothstep(.02,.22,n.y), lit=clamp(1.35-a*1.2,0.,1.);
  vec3 cc=mix(mix(top,bottom,.45)*.82,mix(bottom,sun,.55)*1.08,lit); c=mix(c,cc,k*(.35+.5*cloud));
- c+=sun*(pow(s,900.)*1.4*(1.-k*.8)+pow(s,14.)*.16+pow(s,90.)*.12);
- gl_FragColor=vec4(c,1.);
+ c+=sun*(pow(s,900.)*1.4*(1.-k*.8)+pow(s,14.)*.16+pow(s,90.)*.12+smoothstep(.99976,.99988,s)*disc*(1.-k*.85)); // 해 원반은 화면 밝기를 넘는 값(HDR)
+ return c; }`;
+const skyFrag = `varying vec3 d; ${skyColor}
+void main(){ gl_FragColor=vec4(skyColor(normalize(d)),1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }`;
@@ -35,40 +39,43 @@ void main(){ vec3 n=normalize(d); float y=max(n.y,0.); vec3 c=mix(bottom,top,pow
 export class Sky {
   constructor(scene, env, mood) {
     this.scene = scene;
-    const u = { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sun: { value: new THREE.Color() }, dir: { value: new THREE.Vector3() }, stars: { value: 0 }, cloud: { value: 0 }, t: { value: 0 }, gMap: { value: noiseMap() } }; this.u = u;
+    const u = { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sun: { value: new THREE.Color() }, dir: { value: new THREE.Vector3() }, stars: { value: 0 }, cloud: { value: 0 }, disc: { value: 0 }, t: { value: 0 }, gMap: { value: noiseMap() } }; this.u = u;
     this.mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: skyVert, fragmentShader: skyFrag, side: THREE.BackSide, depthWrite: false, fog: false });
     this.mat.userData.own = true;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), this.mat); this.dome.renderOrder = -10;
     env.add(this.dome);
     this.hemi = new THREE.HemisphereLight(); this.sun = new THREE.DirectionalLight(); this.focus = this.sun.target; // 그림자가 또렷한 구역의 가운데
-    const s = this.sun.shadow; s.mapSize.set(1536, 1536); Object.assign(s.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 110 }); s.bias = -0.0006; s.normalBias = 0.035; s.radius = 2.2; this.dir = new THREE.Vector3();
+    const s = this.sun.shadow; s.mapSize.set(2048, 2048); Object.assign(s.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 110 }); s.bias = -0.0005; s.normalBias = 0.03; s.radius = 2.4; this.dir = new THREE.Vector3(); this.yaw = 0; this.envK = 1;
     this.fog = new THREE.Fog('#fff', 45, 330);
     this.cur = null; this.set(mood);
   }
   lights() { return [this.hemi, this.sun, this.focus]; }
-  shine() { this.sun.position.copy(this.dir).multiplyScalar(50).add(this.focus.position); }
-  read(m) { return { top: new THREE.Color(m.top), bottom: new THREE.Color(m.bottom), sun: new THREE.Color(m.sun), hemi: new THREE.Color(m.hemi), ground: new THREE.Color(m.ground), hemiI: m.hemiI, sunI: m.sunI, stars: m.stars, cloud: m.cloud, dir: new THREE.Vector3(...m.dir).normalize() }; }
-  set(name) { this.cur = this.read(MOODS[name]); this.to = null; this.apply(this.cur); }
-  fade(name, sec = 4) { this.from = this.cur; this.to = this.read(MOODS[name]); this.k = 0; this.sec = sec; }
+  shine() { this.sun.position.copy(this.dir).applyAxisAngle(UP, this.yaw).multiplyScalar(50).add(this.focus.position); } // 장면을 돌리면 햇빛도 하늘의 해와 함께 돕니다
+  turn(yaw) { if (yaw === this.yaw) return; this.yaw = yaw; U.yaw.value.set(Math.cos(yaw), Math.sin(yaw)); this.shine(); }
+  read(m) { return { top: new THREE.Color(m.top), bottom: new THREE.Color(m.bottom), sun: new THREE.Color(m.sun), hemi: new THREE.Color(m.hemi), ground: new THREE.Color(m.ground), hemiI: m.hemiI, sunI: m.sunI, stars: m.stars, cloud: m.cloud, disc: m.disc, dir: new THREE.Vector3(...m.dir).normalize() }; }
+  bake(name) { const m = this.read(MOODS[name]), u = { t: { value: 0 }, gMap: this.u.gMap }; for (const n of ['top', 'bottom', 'sun', 'dir', 'stars', 'cloud', 'disc']) u[n] = { value: n === 'stars' ? 0 : m[n] }; return bakeSky(name, skyColor, u, m.ground); }
+  set(name) { this.name = name; this.cur = this.read(MOODS[name]); this.to = null; this.apply(this.cur); U.env.value = this.bake(name); }
+  fade(name, sec = 4) { this.name = name; this.from = this.cur; this.cur = this.read(MOODS[name]); this.to = this.read(MOODS[name]); this.k = 0; this.sec = sec; this.next = this.bake(name); }
   update(dt) {
     this.u.t.value += dt; if (!this.to) return;
-    this.k = Math.min(1, this.k + dt / this.sec);
-    const a = this.from, b = this.to, k = this.k, o = {};
-    for (const n in b) o[n] = typeof b[n] === 'number' ? a[n] + (b[n] - a[n]) * k : a[n].clone().lerp(b[n], k);
-    this.cur = o; this.apply(o); if (k === 1) this.to = null;
+    const k = (this.k = Math.min(1, this.k + dt / this.sec)), a = this.from, b = this.to, o = this.cur;
+    for (const n in b) if (typeof b[n] === 'number') o[n] = a[n] + (b[n] - a[n]) * k; else o[n].copy(a[n]).lerp(b[n], k);
+    this.envK = Math.abs(k * 2 - 1); if (k >= 0.5) U.env.value = this.next; // 반사는 잠깐 옅어졌다가 새 하늘로 바뀝니다
+    this.apply(o); if (k === 1) this.to = null;
   }
   apply(m) {
     const u = this.mat.uniforms;
-    u.top.value.copy(m.top); u.bottom.value.copy(m.bottom); u.sun.value.copy(m.sun); u.dir.value.copy(m.dir); u.stars.value = m.stars; u.cloud.value = m.cloud;
+    u.top.value.copy(m.top); u.bottom.value.copy(m.bottom); u.sun.value.copy(m.sun); u.dir.value.copy(m.dir); u.stars.value = m.stars; u.cloud.value = m.cloud; u.disc.value = m.disc;
     this.hemi.color.copy(m.hemi); this.hemi.groundColor.copy(m.ground); this.hemi.intensity = m.hemiI;
     this.sun.color.copy(m.sun); this.sun.intensity = m.sunI; this.dir.copy(m.dir); this.shine();
     this.fog.color.copy(m.bottom);
   }
 }
+const UP = new THREE.Vector3(0, 1, 0);
 
 // ── 땅과 산 ──
-export function ground({ color = '#9a8a67', color2 = '#7d8656', r = 330, path = 5, grass = 1700 } = {}) {
-  const G = new THREE.Group(), mat = grain(new THREE.MeshLambertMaterial({ color }), { bump: 1.4, ground: { grass: color2, path } }); mat.userData.own = true;
+export function ground({ color = '#9a8a67', color2 = '#7d8656', r = 330, path = 5, grass = 1700, ruts = 0 } = {}) {
+  const G = new THREE.Group(), mat = grain(new THREE.MeshLambertMaterial({ color }), { bump: 1.4, ground: { grass: color2, path, ruts } }); mat.userData.own = true;
   const base = new THREE.Mesh(new THREE.CircleGeometry(r, 64).rotateX(-PI / 2), mat); base.userData.flat = true; G.add(base);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   const tuft = cards([0, 1, 2].map((i) => ({ p: [0, 0.5, 0], n: [0, 1, 0.25], size: 1, rot: [0, (i * PI) / 3, 0], color: '#fff' })));
@@ -98,39 +105,53 @@ export function mountains({ color = '#56695c', r = 250, from = 0, to = PI * 2, h
 }
 const hillMat = grain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { scale: 0.028, stain: 0.3, grain: 0.4, bump: 0 });
 
-export function trees(spots) { // 소나무: 휘어 오르는 붉은 줄기와 층층이 퍼진 솔잎
-  const k = new Kit(), leaves = [];
-  for (const [x, z, s = 1, y = 0] of spots) {
-    const dir = rand(0, 6.28), lean = rand(0.25, 0.75) * s, H = rand(3.2, 3.9) * s, N = 7, ph = rand(0, 6), at = (t) => [x + Math.cos(dir) * lean * t * t + Math.sin(t * 5 + ph) * 0.13 * s, y + H * t, z + Math.sin(dir) * lean * t * t + Math.cos(t * 4 + ph) * 0.11 * s], rad = (t) => (0.19 - 0.13 * t) * s;
-    for (let i = 0; i < N; i++) k.beam(at(i / N), at((i + 1.08) / N), rad((i + 1) / N), new THREE.Color('#4b3c32').lerp(new THREE.Color('#8f5a40'), THREE.MathUtils.smoothstep(i / N, 0.15, 0.75)), { w2: rad(i / N), seg: 9, shade: 0 });
-    for (let i = 0; i < 5; i++) { const a = dir + i * 1.26 + rand(-0.3, 0.3); k.beam(at(0), [x + Math.cos(a) * 0.42 * s, y - 0.12, z + Math.sin(a) * 0.42 * s], 0.03 * s, '#4b3c32', { w2: 0.1 * s, seg: 6, shade: 0 }); } // 뿌리
-    for (let i = 0; i < 7; i++) {
-      const t = i === 6 ? 1 : 0.5 + i * 0.085, a = ph + i * 2.4, reach = (i === 6 ? 0.1 : rand(0.95, 1.6) * (1.25 - t * 0.55)) * s, b = at(t), c = [b[0] + Math.cos(a) * reach, b[1] + rand(0.12, 0.4) * s, b[2] + Math.sin(a) * reach], R = rand(0.72, 1.02) * s; k.beam(b, c, 0.022 * s, '#805039', { w2: 0.055 * s, seg: 6, shade: 0 });
-      for (let j = 0; j < 30; j++) { const u = rand(0, 6.28), v = Math.sqrt(Math.random()), up = rand(-0.12, 0.3) * (1.1 - v), n = [Math.cos(u) * v * 0.7, 0.55 + up, Math.sin(u) * v * 0.7], l = 0.5 + 0.5 * Math.min(1, Math.max(0, (up + 0.14) / 0.36)); leaves.push({ p: [c[0] + Math.cos(u) * v * R, c[1] + up * R + 0.05 * s, c[2] + Math.sin(u) * v * R], n, size: rand(0.55, 0.85) * s, rot: [rand(-1.25, -0.15), rand(0, 6.28), rand(0, 6.28)], color: new THREE.Color(l, l, l * 0.95) }); }
-    }
+const pines = []; function pine(n) { // 휘어 오르는 붉은 줄기와 층층이 퍼진 솔잎
+  if (pines[n]) return pines[n]; const k = new Kit(), leaves = [], dir = rand(0, 6.28), lean = rand(0.3, 0.8), H = 3.3 + n * 0.45, N = 7, ph = rand(0, 6), at = (t) => [Math.cos(dir) * lean * t * t + Math.sin(t * 5 + ph) * 0.13, H * t, Math.sin(dir) * lean * t * t + Math.cos(t * 4 + ph) * 0.11], rad = (t) => 0.19 - 0.13 * t;
+  for (let i = 0; i < N; i++) k.beam(at(i / N), at((i + 1.08) / N), rad((i + 1) / N), new THREE.Color('#4b3c32').lerp(new THREE.Color('#8f5a40'), THREE.MathUtils.smoothstep(i / N, 0.15, 0.75)), { w2: rad(i / N), seg: 9, shade: 0 });
+  for (let i = 0; i < 5; i++) { const a = dir + i * 1.26 + rand(-0.3, 0.3); k.beam(at(0), [Math.cos(a) * 0.42, -0.12, Math.sin(a) * 0.42], 0.03, '#4b3c32', { w2: 0.1, seg: 6, shade: 0 }); } // 뿌리
+  for (let i = 0; i < 7; i++) {
+    const t = i === 6 ? 1 : 0.5 + i * 0.085, a = ph + i * 2.4, reach = i === 6 ? 0.1 : rand(0.95, 1.6) * (1.25 - t * 0.55), b = at(t), c = [b[0] + Math.cos(a) * reach, b[1] + rand(0.12, 0.4), b[2] + Math.sin(a) * reach], R = rand(0.72, 1.02); k.beam(b, c, 0.022, '#805039', { w2: 0.055, seg: 6, shade: 0 });
+    for (let j = 0; j < 30; j++) { const u = rand(0, 6.28), v = Math.sqrt(Math.random()), up = rand(-0.12, 0.3) * (1.1 - v), n = [Math.cos(u) * v * 0.7, 0.55 + up, Math.sin(u) * v * 0.7], l = 0.5 + 0.5 * Math.min(1, Math.max(0, (up + 0.14) / 0.36)); leaves.push({ p: [c[0] + Math.cos(u) * v * R, c[1] + up * R + 0.05, c[2] + Math.sin(u) * v * R], n, size: rand(0.55, 0.85), rot: [rand(-1.25, -0.15), rand(0, 6.28), rand(0, 6.28)], color: new THREE.Color(l, l, l * 0.95) }); }
   }
-  const G = new THREE.Group(); G.add(k.mesh(paint), new THREE.Mesh(cards(leaves), leafMat('pine'))); return G;
+  const wood = k.geometry(), leaf = cards(leaves); wood.userData.shared = leaf.userData.shared = true; return (pines[n] = { wood, leaf });
+}
+export function trees(spots) { // [x, z, 크기, 높이]
+  const G = new THREE.Group(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3();
+  for (let n = 0; n < 2; n++) {
+    const own = spots.filter((_, i) => i % 2 === n); if (!own.length) continue; const { wood, leaf } = pine(n), a = new THREE.InstancedMesh(wood, paint, own.length), b = new THREE.InstancedMesh(leaf, leafMat('pine'), own.length);
+    own.forEach(([x, z, s = 1, y = 0], i) => { M.compose(P.set(x, y, z), q.setFromAxisAngle(UP, rand(0, 6.28)), S.set(s * rand(0.92, 1.08), s * rand(0.92, 1.1), s * rand(0.92, 1.08))); a.setMatrixAt(i, M); b.setMatrixAt(i, M); }); G.add(a, b);
+  }
+  G.add(contacts(spots.map(([x, z, s = 1, y = 0]) => [x, y, z, 2.4 * s, 2.4 * s]))); return G;
+}
+// 바위: 울퉁불퉁한 덩어리 하나를 크기·방향·색만 달리해 찍어 냅니다. [x, y, z, [가로, 높이, 세로], [기울기], 색]
+let lump = null; export function boulders(list) {
+  if (!lump) { let g = new THREE.IcosahedronGeometry(1, 3); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4); const p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const r = 1 + Math.sin(v.x * 3.1 + v.y * 2.3) * 0.1 + Math.sin(v.z * 4.7 - v.x * 2.2) * 0.08 + Math.sin(v.y * 7.9 + v.z * 5.3) * 0.045 - Math.pow(Math.abs(Math.sin(v.x * 2.7 + v.z * 3.3 - v.y * 1.9)), 10) * 0.09; p.setXYZ(i, v.x * r, v.y * r, v.z * r); } g.computeVertexNormals(); lump = new Kit().add(g, '#ffffff', { shade: 0.45 }).geometry(); lump.userData.shared = true; }
+  const m = new THREE.InstancedMesh(lump, rock, list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), P = new THREE.Vector3(), S = new THREE.Vector3();
+  list.forEach(([x, y, z, s, r, color], i) => { m.setMatrixAt(i, M.compose(P.set(x, y, z), q.setFromEuler(e.set(...r)), S.set(...s))); m.setColorAt(i, c.set(color).multiplyScalar(rand(0.86, 1.12))); }); return m;
 }
 
 // ── 남강 ──
 export function river({ w = 300, d = 90, tint = '#3e6a78', fog, dark = false, sun = [0.22, 0.34, -0.92] } = {}) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
-    uniforms: { t: { value: 0 }, c: { value: new THREE.Color(tint) }, s: { value: new THREE.Color(dark ? '#b8cdf5' : '#ffdcae') }, f: { value: fog ? fog.color : new THREE.Color(tint) }, l: { value: new THREE.Vector3(...sun).normalize() }, gMap: { value: noiseMap() } },
+    uniforms: { t: { value: 0 }, c: { value: new THREE.Color(tint) }, s: { value: new THREE.Color(dark ? '#b8cdf5' : '#ffdcae') }, f: { value: fog ? fog.color : new THREE.Color(tint) }, l: { value: new THREE.Vector3(...sun).normalize() }, gMap: { value: noiseMap() }, gRefl: U.refl, gReflK: U.reflK, gReflM: U.reflM, ...envUniforms({}) },
     vertexShader: 'varying vec3 w, L; varying float z; uniform vec3 l; void main(){ vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; L=normalize(mat3(modelMatrix)*l); vec4 v=viewMatrix*p; z=-v.z; gl_Position=projectionMatrix*v; }',
-    fragmentShader: `varying vec3 w, L; varying float z; uniform float t; uniform vec3 c,s,f; uniform sampler2D gMap;
+    fragmentShader: `varying vec3 w, L; varying float z; uniform float t; uniform vec3 c,s,f; uniform sampler2D gMap, gRefl; uniform float gReflK; uniform mat4 gReflM; ${ENV_GLSL}
       vec2 r(vec2 p){ return texture2D(gMap,p).rg-.5; }
       void main(){ vec2 a=r(w.xz*vec2(.022,.05)+vec2(t*.006,t*.004)), b=r(w.xz*vec2(.09,.17)-vec2(t*.013,t*.009)), e=r(w.xz*vec2(.31,.52)+vec2(-t*.02,t*.031));
       float far=smoothstep(8.,150.,z); vec3 n=normalize(vec3((a+b*.8+e*.55)*mix(.55,.16,far),1.).xzy), v=normalize(cameraPosition-w);
       float fr=.03+.97*pow(1.-max(dot(n,v),0.),5.); vec3 q=reflect(-v,n); // 물에 비친 하늘
-      vec3 sky=mix(f*1.04,c*1.15,clamp(q.y*1.6,0.,1.)), col=mix(c*(.55+.5*a.x+.25*b.x),sky,clamp(fr*1.25+.12,0.,1.));
+      vec3 sky=mix(f*1.04,c*1.15,clamp(q.y*1.6,0.,1.)); if(gEnvI>0.) sky=mix(sky,gSky(normalize(vec3(q.x,abs(q.y)+.02,q.z)),.22),.55*gEnvI);
+      if(gReflK>0.){ vec4 m=gReflM*vec4(w,1.); vec2 uv=m.xy/m.w+n.xz*vec2(.05,.09)*(1.-far*.6); vec4 g=texture2D(gRefl,clamp(uv,.002,.998)); sky=mix(sky,min(g.rgb,vec3(4.)),gReflK*g.a); } // 물에 비친 풍경 (PC·휴대폰)
+      vec3 col=mix(c*(.55+.5*a.x+.25*b.x),sky,clamp(fr*1.25+.12+gReflK*.26*(1.-far),0.,1.));
+      col+=c*vec3(.55,1.1,.95)*s*pow(max(dot(v,-normalize(vec3(L.x,-.25,L.z))),0.),3.)*clamp(.35+a.x+b.x*1.4,0.,1.)*.55; // 물결 마루를 지나온 빛
       col+=s*(pow(max(dot(q,L),0.),180.)*1.6+pow(max(dot(q,L),0.),22.)*.16); col=mix(col,f,smoothstep(40.,230.,z)*.7); gl_FragColor=vec4(col,.985);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
   });
   mat.userData.own = true;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-PI / 2), mat); m.userData.flat = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-PI / 2), mat); m.userData.flat = true; m.userData.mirror = true;
   m.tick = (dt) => { mat.uniforms.t.value += dt; };
   return m;
 }
@@ -348,6 +369,9 @@ export function lantern(color = '#ffb347', s = 1) { // 유등
   return k.mesh(glow);
 }
 
+export function lanterns(list, base = '#ffffff') { // 여러 개를 한 번에. [x, y, z, 크기, 색]
+  const one = lantern(base, 1), m = new THREE.InstancedMesh(one.geometry, glow, list.length), M = new THREE.Matrix4(), c = new THREE.Color(); list.forEach(([x, y, z, s = 1, color], i) => { m.setMatrixAt(i, M.makeScale(s, s, s).setPosition(x, y, z)); if (color) m.setColorAt(i, c.set(color)); }); return m;
+}
 export function table(food = true) { // 소반
   const k = new Kit().cyl(0.34, 0.34, 0.04, '#5a2f20', { p: [0, 0.28, 0], seg: 12 });
   for (let i = 0; i < 4; i++) k.box(0.05, 0.27, 0.05, '#4a261a', { p: [Math.cos(i * PI / 2 + 0.78) * 0.24, 0.135, Math.sin(i * PI / 2 + 0.78) * 0.24] });
@@ -388,24 +412,29 @@ export class Particles extends THREE.Points {
 #include <colorspace_fragment>
 }`,
     });
-    mat.userData.own = true; super(g, mat); this.max = max; this.list = []; this.emitters = []; this.frustumCulled = false; this.renderOrder = 5;
+    mat.userData.own = true; super(g, mat); this.max = max; this.n = 0; this.emitters = []; this.frustumCulled = false; this.renderOrder = 5; this.d = new Float32Array(max * F); g.setDrawRange(0, 0);
     this.onBeforeRender = (r) => { mat.uniforms.vh.value = r.xr.isPresenting ? (r.xr.getBaseLayer()?.framebufferHeight || r.xr.getBaseLayer()?.textureHeight || 1700) : r.domElement.height; };
   }
-  spawn(o) { if (this.list.length < this.max) this.list.push({ p: [...o.p], v: [...(o.v || [0, 0, 0])], g: o.g || 0, life: o.life || 1, age: 0, size: o.size || 0.1, grow: o.grow || 0, c: new THREE.Color(o.c || '#fff'), a: o.a ?? 1, sway: o.sway || 0, seed: Math.random() }); }
+  put(x, y, z, vx, vy, vz, life, size, grow, color, a = 1, g = 0, sway = 0) {
+    if (this.n >= this.max) return; const D = this.d, i = this.n++ * F; let c = tints.get(color); if (!c) tints.set(color, (c = new THREE.Color(color)));
+    D[i] = x; D[i + 1] = y; D[i + 2] = z; D[i + 3] = vx; D[i + 4] = vy; D[i + 5] = vz; D[i + 6] = life; D[i + 7] = 0; D[i + 8] = size; D[i + 9] = grow; D[i + 10] = c.r; D[i + 11] = c.g; D[i + 12] = c.b; D[i + 13] = a; D[i + 14] = g; D[i + 15] = sway; D[i + 16] = Math.random();
+  }
+  spawn(o) { const p = o.p, v = o.v || STILL; this.put(p[0], p[1], p[2], v[0], v[1], v[2], o.life || 1, o.size || 0.1, o.grow || 0, o.c || '#fff', o.a ?? 1, o.g || 0, o.sway || 0); }
   burst(n, f) { for (let i = 0; i < n; i++) this.spawn(f(i)); }
-  emit(rate, f) { const e = { rate, f, acc: 0 }; this.emitters.push(e); return () => { this.emitters = this.emitters.filter((x) => x !== e); }; }
-  smoke(p, n = 10, c = '#b9b0a4', s = 1) { this.burst(n, () => ({ p: [p[0] + rand(-0.3, 0.3) * s, p[1] + rand(0, 0.8) * s, p[2] + rand(-0.3, 0.3) * s], v: [rand(-0.5, 0.5) * s, rand(0.2, 0.9) * s, rand(-0.5, 0.5) * s], life: rand(0.7, 1.5), size: 0.5 * s, grow: 0.8 * s, c, a: 0.5 })); }
+  emit(rate, f) { const e = { rate, f, acc: 0 }; this.emitters.push(e); return () => { const i = this.emitters.indexOf(e); if (i >= 0) this.emitters.splice(i, 1); }; }
+  smoke(p, n = 10, c = '#b9b0a4', s = 1) { for (let i = 0; i < n; i++) this.put(p[0] + rand(-0.3, 0.3) * s, p[1] + rand(0, 0.8) * s, p[2] + rand(-0.3, 0.3) * s, rand(-0.5, 0.5) * s, rand(0.2, 0.9) * s, rand(-0.5, 0.5) * s, rand(0.7, 1.5), 0.5 * s, 0.8 * s, c, 0.5); }
   tick(dt) {
     for (const e of this.emitters) { e.acc += dt * e.rate; while (e.acc > 1) { e.acc--; this.spawn(e.f()); } }
-    const { position: P, pcolor: C, psize: Z, pseed: K } = this.geometry.attributes;
-    this.list = this.list.filter((o) => (o.age += dt) < o.life);
-    this.list.forEach((o, i) => {
-      o.v[1] -= o.g * dt; for (let k = 0; k < 3; k++) o.p[k] += o.v[k] * dt; if (o.sway) o.p[0] += Math.sin(o.age * 2.4 + o.life * 9) * o.sway * dt;
-      const f = o.age / o.life; P.setXYZ(i, ...o.p); C.setXYZW(i, o.c.r, o.c.g, o.c.b, o.a * Math.min(1, f * 8) * (1 - f * f)); Z.setX(i, o.size + o.grow * o.age); K.setX(i, o.seed);
-    });
-    this.geometry.setDrawRange(0, this.list.length); P.needsUpdate = C.needsUpdate = Z.needsUpdate = K.needsUpdate = true;
+    const D = this.d, { position, pcolor, psize, pseed } = this.geometry.attributes, P = position.array, C = pcolor.array, Z = psize.array, K = pseed.array; if (!this.n && !this.shown) return;
+    for (let i = 0; i < this.n; i++) { // 수명이 다한 자리는 마지막 입자로 메웁니다
+      let o = i * F; while (i < this.n && (D[o + 7] += dt) >= D[o + 6]) { const l = --this.n * F; if (l === o) break; D.copyWithin(o, l, l + F); } if (i >= this.n) break;
+      D[o + 4] -= D[o + 14] * dt; D[o] += D[o + 3] * dt; D[o + 1] += D[o + 4] * dt; D[o + 2] += D[o + 5] * dt; const age = D[o + 7], life = D[o + 6], f = age / life; if (D[o + 15]) D[o] += Math.sin(age * 2.4 + life * 9) * D[o + 15] * dt;
+      P[i * 3] = D[o]; P[i * 3 + 1] = D[o + 1]; P[i * 3 + 2] = D[o + 2]; C[i * 4] = D[o + 10]; C[i * 4 + 1] = D[o + 11]; C[i * 4 + 2] = D[o + 12]; C[i * 4 + 3] = D[o + 13] * Math.min(1, f * 8) * (1 - f * f); Z[i] = D[o + 8] + D[o + 9] * age; K[i] = D[o + 16];
+    }
+    this.shown = this.n; this.geometry.setDrawRange(0, this.n); position.needsUpdate = pcolor.needsUpdate = psize.needsUpdate = pseed.needsUpdate = true;
   }
 }
+const F = 17, STILL = [0, 0, 0], tints = new Map(); // F: 입자 하나가 쓰는 숫자 개수
 export const petals = (area, c = ['#f1b8c6', '#f7dfe2', '#e58aa0']) => () => ({ p: [rand(area[0], area[1]), rand(2.5, 5), rand(area[2], area[3])], v: [rand(-0.25, 0.1), rand(-0.6, -0.3), rand(-0.1, 0.2)], life: rand(5, 8), size: rand(0.05, 0.09), c: pick(c), sway: 0.6 });
 export const fire = (x, y, z, s = 1) => () => ({ p: [x + rand(-0.2, 0.2) * s, y, z + rand(-0.2, 0.2) * s], v: [rand(-0.15, 0.15), rand(0.8, 1.8) * s, rand(-0.15, 0.15)], life: rand(0.4, 0.9), size: rand(0.25, 0.5) * s, c: pick(['#ff8a2b', '#ffc04a', '#f2541b']), a: 0.8 });
 export const plume = (x, y, z, s = 1, c = '#4a4340') => () => ({ p: [x + rand(-0.4, 0.4) * s, y, z + rand(-0.4, 0.4) * s], v: [rand(0.3, 0.8) * s, rand(1, 1.8) * s, rand(-0.2, 0.2)], life: rand(4, 7), size: 1.1 * s, grow: 0.9 * s, c, a: 0.34 });

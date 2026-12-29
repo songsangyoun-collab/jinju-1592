@@ -1,19 +1,24 @@
 // 1장 · 공북문 앞 — 평화로운 장날, 전쟁 소식, 성안으로 피란
 import { cast, spear } from '../people.js';
 import { Kit, rand, pick } from '../kit.js';
+import { contacts } from '../gfx.js';
 import { ground, mountains, trees, gate, castleWall, stall, house, place, Flag, onggi, fire, plume } from '../world.js';
 
 const Z = -16;
 
 export function build(d) {
   d.sky('day');
-  d.add(ground({ path: 3.5 })); d.add(mountains());
+  d.add(ground({ path: 3.5, ruts: 0.72 })); d.add(mountains());
   d.gate = d.add(place(gate(), 0, 0, Z)); d.add(place(castleWall(7.5, 60), 0, 0, Z)); d.add(place(castleWall(-60, -7.5), 0, 0, Z));
   d.add(place(house(5), -10.5, 0, -3, 0.9)); d.add(place(house(4.4), 11, 0, -4, -0.9)); d.add(place(house(5), -12, 0, 7, 1.6)); d.add(place(house(5), 12, 0, 8, -1.7));
   d.add(trees([[-9, -10, 1.3], [10, -11, 1.5], [15, -8, 1.2], [-15, -8, 1.6], [8, 5, 1.2], [-8, 4, 1], [13, -24, 1.6], [-14, -26, 1.7], [9, -32, 1.5], [-9, -34, 1.4]]));
   d.add(place(house(5), -11, 0, -26, 2.2)); d.add(place(house(5), 11, 0, -29, -2.3));
   for (const [x, z, g, c] of [[-4.4, -4.2, 'rice', '#c9b48a'], [-4.6, -7.6, 'cloth', '#9fb0a6'], [4.5, -5, 'pot', '#bfa27c'], [4.7, -8.6, 'cloth', '#c7a59a']]) d.add(place(stall(g, c), x, 0, z, x < 0 ? Math.PI / 2 - 0.25 : -Math.PI / 2 + 0.25), d.cast);
   const k = new Kit(); onggi(k, 5.9, 0, -3.2); onggi(k, 6.5, 0, -3.6, 0.8); onggi(k, 5.8, 0, -2.5, 0.6); d.add(k.mesh());
+  const S = [[-4.4, -4.2], [-4.6, -7.6], [4.5, -5], [4.7, -8.6]]; d.add(contacts(S.map(([x, z]) => [x, 0, z, 2, 2.9, x < 0 ? 0.25 : -0.25])), d.cast);
+  d.add(contacts([[-10.5, 0, -3, 6.6, 4.6, 0.9], [11, 0, -4, 6, 4.6, -0.9], [-12, 0, 7, 6.6, 4.6, 1.6], [12, 0, 8, 6.6, 4.6, -1.7], [5.9, 0, -3.2, 0.95, 0.95], [6.5, 0, -3.6, 0.8, 0.8], [5.8, 0, -2.5, 0.6, 0.6], [-33.7, 0, Z + 1.3, 54, 1.7], [33.7, 0, Z + 1.3, 54, 1.7], [-4.9, 0, Z + 2.8, 6, 1.7], [4.9, 0, Z + 2.8, 6, 1.7], [0, 0, Z, 4.4, 6]]));
+  d.shafts([[-7.5, 0, -11, 1.5, 11, 0.13], [-10, 0, -8.5, 1.2, 10, 0.1], [7.8, 0, -12, 1.4, 11, 0.12], [11.5, 0, -9.5, 1.3, 10, 0.1]], { color: '#fff0c8' });
+  d.drift(300, { color: '#ffe9ee', size: 0.03, fall: 0.22, wind: 0.3, alpha: 0.75 }); // 봄 꽃잎
   for (const s of [-1, 1]) for (const x of [3.2, 6.6]) d.add(place(new Flag(s < 0 ? '#2f5d8a' : '#b3302a', { text: x > 5 ? '' : '令' }), s * x, 5.2, Z + 2.4));
 
   const p = (d.p = {});

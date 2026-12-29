@@ -15,12 +15,13 @@ export function build(d) {
   d.add(place(ground({ color: '#83765a', color2: '#77784f', path: 30 }), 0, LOW, 0)); d.add(place(mountains({ color: '#596553' }), 0, LOW, 0));
   d.add(place(castleWall(-70, 70, 5, 2.6, 0.62), 0, LOW, 0.35, Math.PI));
   d.add(trees([[-26, -30, 1.6, LOW], [25, -34, 1.8, LOW], [-34, -46, 2, LOW], [36, -50, 2, LOW], [-14, 12, 1.7, LOW], [15, 14, 1.8, LOW]]));
+  d.shafts([[-7, LOW, -16, 1.8, 17, 0.12], [3, LOW, -20, 2.2, 18, 0.12], [11, LOW, -15, 1.7, 17, 0.12], [-15, LOW, -24, 2.4, 20, 0.12]], { color: '#ffdca8' }); d.drift(360, { color: '#e0cdb0', size: 0.016, fall: 0.12, wind: 0.5, alpha: 0.6 });
   d.army = army(260, [-48, 48, -96, -62]); d.army.baseY = LOW; d.add(d.army);
   for (const x of [-24, -9, 9, 24]) d.add(place(new Flag('#7d2a27', { pole: 5, h: 2.4, w: 0.8 }), x, LOW, -60));
   for (const x of [-9, -3.4, 3.4, 9]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉' }), x, 0, 1.3));
   d.kim = d.person(cast.kim(), 1.55, 0, -0.35, Math.PI - 0.3, 'point');
   d.allies = [-8, -5.2, -2.4, 4.2, 6.9].map((x) => { const q = d.person(cast.soldier({ lo: true }), x, 0, -0.1, Math.PI, 'archer'); const b = bowMesh(); b.rotation.x = 1.57; q.hold(b, 'L'); return q; });
-  d.enemies = Array.from({ length: 13 }, (_, i) => { const q = d.person(cast.raider(i % 3 ? { lo: true } : { lo: true, armor: '#4b2628' }), 0, LOW, -80); if (i % 2) q.hold(spear()); q.visible = false; q.state = 'free'; q.vel = new THREE.Vector3(); return q; });
+  d.enemies = Array.from({ length: 13 }, (_, i) => { const q = d.person(cast.raider(i % 3 ? { lo: true } : { lo: true, armor: '#4b2628' }), 0, LOW, -80); if (i % 2) q.hold(spear()); q.visible = false; q.state = 'free'; q.vel = new THREE.Vector3(); q.mark = { pos: q.position, vel: q.vel, body: q.body, hit: null }; return q; });
   d.ladders = LADDERS.map((x) => { const l = place(ladder(5.7), x, LOW, -2.4); l.rotation.x = 0.2; l.visible = false; return d.add(l, d.cast); });
 }
 
@@ -51,7 +52,8 @@ export async function play(d) {
     audio.sfx('hit'); d.fx.smoke(at || [e.position.x, e.position.y + 1, e.position.z], 5, '#d9cdb8', 0.5);
   };
   const breach = (e) => { const g = d.allies.reduce((a, b) => (Math.abs(a.position.x - e.position.x) < Math.abs(b.position.x - e.position.x) ? a : b)); g.play('cheer'); setTimeout(() => !d.dead && g.play('archer'), 900); morale = Math.max(1, morale - 1); topple(e); down--; show(); audio.sfx('clash'); };
-  const live = () => enemies.filter((e) => e.state === 'run' || e.state === 'climb').map((e) => ({ pos: e.position, vel: e.vel, body: e.body, hit: (p, how) => strike(e, p, how) })).concat(practice.filter((t) => !t.done));
+  const marks = []; for (const e of enemies) e.mark.hit = (p, how) => strike(e, p, how);
+  const live = () => { marks.length = 0; for (const e of enemies) if (e.state === 'run' || e.state === 'climb') marks.push(e.mark); for (const t of practice) if (!t.done) marks.push(t); return marks; };
   const spawn = () => {
     const e = enemies.find((x) => x.state === 'free'); if (!e) return false; const i = Math.floor(rand(0, 3)), lx = LADDERS[i]; e.lane = i; e.hurt = false; e.state = 'run'; e.visible = true; e.body.rotation.x = 0;
     if (d.real) { // 연기 속에서 나타나 땅 위로 달려옵니다

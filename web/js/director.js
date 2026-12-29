@@ -5,6 +5,7 @@ import { Person } from './people.js';
 import { dispose } from './kit.js';
 import { audio } from './audio.js';
 import { sunHeight } from './place.js';
+import { Drift, U, lightShafts } from './gfx.js';
 
 export class Cancelled extends Error {}
 
@@ -22,32 +23,42 @@ export class Director {
   on(target, type, fn) { target.addEventListener(type, fn); this.offs.push(() => target.removeEventListener(type, fn)); }
 
   // ── 구성 ──
-  sky(mood) { this.skyObj = new Sky(this.stage.scene, this.env, mood); if (this.stage.xr) this.skyObj.sun.shadow.mapSize.set(1024, 1024); if (this.real) this.daylight(); this.stage.scene.add(...this.skyObj.lights()); return this.skyObj; }
+  sky(mood) { this.skyObj = new Sky(this.stage.scene, this.env, mood); { const hi = !this.stage.xr && this.stage.mode === 'desktop' && this.stage.detail > 1; this.skyObj.sun.shadow.mapSize.setScalar(hi ? 2048 : 1024); } if (this.real) this.daylight(); this.stage.scene.add(...this.skyObj.lights()); return this.skyObj; }
   // 현실 배경에서는 밤 장면이라도 지금 햇빛에 맞춰 밝힙니다 (해 높이로 계산)
   daylight() {
     const s = this.skyObj, h = Number(new URLSearchParams(location.search).get('sun') ?? sunHeight()), day = THREE.MathUtils.smoothstep(h, -6, 25); s.update = s.set = s.fade = () => {};
     s.hemi.color.set('#8fa3c8').lerp(new THREE.Color('#e3ebf2'), day); s.hemi.groundColor.set('#4a4038').lerp(new THREE.Color('#9b917c'), day); s.hemi.intensity = 1.8 + day * 0.4;
     s.sun.color.set('#ffb070').lerp(new THREE.Color('#fff4e0'), THREE.MathUtils.smoothstep(h, 0, 30)); s.sun.intensity = 1.2 + day * 1.3; s.sun.position.set(0.45, Math.max(0.45, Math.sin((Math.max(h, 0) * Math.PI) / 180) * 1.3), 0.55); s.dir.copy(s.sun.position).normalize(); s.shine();
+    U.env.value = s.bake(h > 12 ? 'day' : h > -4 ? 'dusk' : 'night'); s.envK = 0.7; // 갑옷과 물에 비치는 하늘도 지금 시각에 맞춥니다
     // 현실 바닥에 드리우는 그림자
     const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 40).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.34, depthWrite: false })); floor.material.userData.own = true; floor.position.set(0, 0.006, -5); floor.renderOrder = 1; floor.receiveShadow = true; floor.userData.flat = true; this.cast.add(floor);
   }
   vanish(p) { const { x, y, z } = p.position; this.fx.burst(26, () => ({ p: [x + (Math.random() - 0.5) * 0.5, y + Math.random() * 1.7, z + (Math.random() - 0.5) * 0.4], v: [0, 0.5, 0], life: 1, size: 0.06, c: '#ffe2a3' })); p.visible = false; }
   add(obj, group = this.env) { group.add(obj); if (obj.tick && !(obj instanceof Particles)) this.ticks.push((dt) => obj.tick(dt)); return obj; }
+  // 빛줄기: 지금 하늘의 해·달 방향으로 비스듬히 세웁니다. 하늘이 바뀌면 옅어집니다
+  shafts(list, { color, dir } = {}) { if (this.real) return; const s = this.skyObj, name = s.name, m = this.add(lightShafts(list, dir || s.dir.toArray(), color)); this.tick(() => { m.want = s.name === name ? 1 : 0; }); }
+  drift(n, o) { const m = this.add(new Drift(n, o), this.real ? this.cast : this.env); m.position.set(-this.W.position.x, 0, -this.W.position.z); return m; }
   person(p, x, y, z, yaw = 0, pose = 'idle') { p.at(x, y, z, yaw).play(pose); this.cast.add(p); this.people.push(p); p.update(0, 1); return p; }
   showEnv(v) { this.env.visible = v; this.stage.virtual = v; this.stage.scene.fog = v ? this.skyObj.fog : null; }
   // 관람객을 장면 안의 다른 자리로 (화면이 어두울 때만 부르세요)
   viewer(x, y, z, yaw = 0) { this.W.rotation.y = -yaw; this.W.position.set(-x, -y, -z).applyAxisAngle(UP, -yaw); }
   // 관람객 머리 위치 (장면 좌표)
-  head() { const v = new THREE.Vector3(); this.stage.camera.getWorldPosition(v); return this.W.worldToLocal(v); }
+  head(out = new THREE.Vector3()) { this.stage.camera.getWorldPosition(out); return this.W.worldToLocal(out); }
 
   // ── 진행 ──
   update(dt) {
-    const h = this.head(); for (const p of this.people) p.view = p.parent === this.cast ? h : null; // 인물이 관람객을 바라봅니다
+    const h = this.head(HEAD); this.skyObj?.turn(this.stage.anchor.rotation.y + this.W.rotation.y); for (const p of this.people) p.view = p.parent === this.cast ? h : null; // 인물이 관람객을 바라봅니다
     dt *= this.speed; const parts = Math.max(1, Math.ceil(dt / 0.05));
-    for (let i = 0; i < parts; i++) { const d = dt / parts; this.people.forEach((p) => p.visible && p.update(d)); for (const t of this.ticks) t(d); }
+    for (let i = 0; i < parts; i++) { const d = dt / parts; for (const p of this.people) if (p.visible) p.update(d); for (const t of this.ticks) t(d); }
+    this.dust(dt);
     this.skyObj?.update(dt); if ((this.shadeIn = (this.shadeIn || 0) - 1) < 0) { this.shadeIn = 30; this.shade(); } // 새로 나온 인물도 챙깁니다
-    for (const w of this.waits) if ((w.t -= dt) <= 0) { w.done = true; w.res(); }
-    this.waits = this.waits.filter((w) => !w.done);
+    const q = this.waits; let n = 0; for (let i = 0; i < q.length; i++) { const w = q[i]; if ((w.t -= dt) <= 0) w.res(); else q[n++] = w; } q.length = n;
+    U.envI.value = this.stage.detail > 0 ? this.skyObj?.envK ?? 0 : 0;
+  }
+  // 달리는 발밑에서 흙먼지가 입니다
+  dust(dt) {
+    if ((this.dustIn = (this.dustIn || 0) - dt) > 0 || this.stage.detail < 1) return; this.dustIn = 0.13;
+    for (const p of this.people) if (p.visible && p.path && p.path.speed > 1.8 && p.parent === this.cast) { const a = p.rotation.y, x = p.position.x - Math.sin(a) * 0.25, z = p.position.z - Math.cos(a) * 0.25, r = Math.random; this.fx.put(x + (r() - 0.5) * 0.25, p.position.y + 0.06, z + (r() - 0.5) * 0.25, -Math.sin(a) * 0.5 + (r() - 0.5) * 0.4, 0.25 + r() * 0.35, -Math.cos(a) * 0.5 + (r() - 0.5) * 0.4, 0.6 + r() * 0.5, 0.12, 0.5, '#b7a27c', 0.32); }
   }
   check() { if (this.dead) throw new Cancelled(); }
   wait(sec) { this.check(); return new Promise((res, rej) => this.waits.push({ t: sec, res, rej })); }
@@ -88,17 +99,20 @@ export class Director {
   // 그림자: 가까운 구역에만 드리우고, 기기가 버거우면 끕니다
   shade() {
     const soft = (m) => m.transparent || m.isMeshBasicMaterial || m.isShaderMaterial;
-    this.W.traverse((o) => { if (!o.isMesh || o.userData.lit) return; o.userData.lit = true; const m = [].concat(o.material); if (m.every(soft)) return; o.receiveShadow = true; o.castShadow = !o.userData.flat && !/eyes|shoe|ribbon/.test(o.name); });
-    const s = this.skyObj; if (!s) return; s.focus.position.set(0, 0, -4.5).applyQuaternion(this.stage.anchor.quaternion).add(this.stage.anchor.position); s.shine(); s.sun.castShadow = this.stage.detail > 0;
+    this.W.traverse((o) => { if (!o.isMesh || o.userData.lit) return; o.userData.lit = true; const m = [].concat(o.material); if (m.every(soft)) return; o.receiveShadow = true; o.castShadow = !o.userData.flat && !/eyes|shoe|ribbon|lashes|brows|beard/.test(o.name); });
+    // 헤드셋·카드보드: 7m 밖 인물은 잔부분을 빼고, 뒤쪽 군중은 발밑 접지 음영만 남깁니다
+    if (this.stage.twin) for (const p of this.people) { p.lod(Math.hypot(p.position.x - HEAD.x, p.position.z - HEAD.z) < 7); if (p.T.lo && !p.plain) { p.plain = true; p.traverse((o) => { o.castShadow = false; }); } }
+    const lv = this.stage.detail; this.W.traverse((o) => { const t = o.userData.tier; if (t) o.visible = lv >= t; }); U.hq.value = lv > 1 ? 1 : 0;
+    const s = this.skyObj; if (!s) return; s.focus.position.set(0, 0, -4.5).applyQuaternion(this.stage.anchor.quaternion).add(this.stage.anchor.position); s.shine(); s.sun.castShadow = lv > 0;
   }
-  begin() { this.shade(); this.showEnv(!this.stage.ar || this.background === '1592'); this.hud.veilTo(0, 1.2); }
+  begin() { this.stage.warm = 4; this.mirrors = []; this.hidden = []; this.W.traverse((o) => { if (o.userData.mirror) this.mirrors.push(o); if (o.userData.tier) this.hidden.push(o); }); this.shade(); this.showEnv(!this.stage.ar || this.background === '1592'); this.hud.veilTo(0, 1.2); }
 
   stop() {
-    if (this.dead) return; this.dead = true; this.stopVoice?.(); this.offs.forEach((f) => f()); this.waits.forEach((w) => w.rej(new Cancelled())); this.waits = [];
+    if (this.dead) return; this.dead = true; U.envI.value = U.reflK.value = 0; this.stopVoice?.(); this.offs.forEach((f) => f()); this.waits.forEach((w) => w.rej(new Cancelled())); this.waits = [];
     audio.silence(); this.hud.clear(); this.stage.scene.fog = null; this.W.removeFromParent(); this.skyObj?.lights().forEach((l) => l.removeFromParent()); this.skyObj?.sun.dispose(); dispose(this.W); this.ticks = []; this.people = []; this.stage.lockLook = this.stage.lockAlign = false; this.stage.aimZoom = 0;
   }
 }
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), HEAD = new THREE.Vector3();
 // 음성의 크기를 따라 입을 벌립니다
 function lipsync(buf) {
   const d = buf.getChannelData(0), n = Math.round(buf.sampleRate * 0.04), env = []; let top = 0.001;
