@@ -27,7 +27,7 @@ function prepare({ scene }, lo) {
   Object.values(mesh).forEach((m) => { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); });
   const k = bone.neck_01.p.y / 1.35, dir = (a, b) => bone[b].p.clone().sub(bone[a].p).normalize(), align = {};
   for (const s of ['l', 'r']) {
-    align['upperarm_' + s] = Q().setFromUnitVectors(dir('upperarm_' + s, 'lowerarm_' + s), DOWN); align['lowerarm_' + s] = align['hand_' + s] = Q().setFromUnitVectors(dir('lowerarm_' + s, 'hand_' + s), DOWN);
+    align['upperarm_' + s] = Q().setFromUnitVectors(dir('upperarm_' + s, 'lowerarm_' + s), DOWN); align['lowerarm_' + s] = Q().setFromUnitVectors(dir('lowerarm_' + s, 'hand_' + s), DOWN); align['hand_' + s] = Q().setFromUnitVectors(dir('hand_' + s, 'middle_01_' + s), DOWN).slerp(align['lowerarm_' + s], 0.25); // 손목이 꺾이지 않게 손을 팔뚝과 나란히 둡니다
     align['thigh_' + s] = Q().setFromUnitVectors(dir('thigh_' + s, 'calf_' + s), DOWN); align['calf_' + s] = align['foot_' + s] = Q().setFromUnitVectors(dir('calf_' + s, 'foot_' + s), DOWN);
   }
   // 손가락을 굽힐 축과 손바닥 자리
@@ -35,7 +35,7 @@ function prepare({ scene }, lo) {
   for (const s of ['l', 'r']) {
     const h = bone['hand_' + s].p, n = bone['index_01_' + s].p.clone().sub(h).cross(bone['pinky_01_' + s].p.clone().sub(h)).normalize(); if (bone['thumb_03_' + s].p.clone().sub(h).dot(n) < 0) n.negate();
     palm[s] = h.clone().lerp(bone['middle_01_' + s].p, 0.8).addScaledVector(n, 0.028);
-    for (const f of ['index', 'middle', 'ring', 'pinky']) for (const i of [1, 2, 3]) { const id = `${f}_0${i}_${s}`, d = i < 3 ? dir(id, `${f}_0${i + 1}_${s}`) : dir(`${f}_02_${s}`, id); curl.push({ id, s, i, axis: d.cross(n).normalize().applyQuaternion(bone[id].q.clone().invert()) }); }
+    for (const f of ['index', 'middle', 'ring', 'pinky']) for (const i of [1, 2, 3]) { const id = `${f}_0${i}_${s}`, d = i < 3 ? dir(id, `${f}_0${i + 1}_${s}`) : dir(`${f}_02_${s}`, id); curl.push({ id, s, i, f, axis: d.cross(n).normalize().applyQuaternion(bone[id].q.clone().invert()) }); }
   }
   // 몸통 둘레 재기: 갑옷과 치마를 몸에 맞추기 위함
   const g = mesh.top.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, names = mesh.top.skeleton.bones.map((b) => b.name), torso = [];
@@ -101,6 +101,10 @@ const SIT = (() => { const thigh = [0.84, -0.1, 0.54], legL = place(thigh, [0.35
 // 활쏘기: 왼팔은 과녁 쪽으로 곧게, 오른손은 시위를 잡아 턱까지 당깁니다
 const BOW = (() => { const torso = [0, -1.1, 0], L = reach([0.03, 0.02, 1], torso), arm = (u, f) => { const a = reach(u, torso); return [[a[0], 0, a[2] + REST], reach(f, torso, a)]; }; return { torso, armL: [L[0], 0, L[2] - REST], near: arm([0.1, -0.2, 0.95], [0.2, 0.2, 0.95]), full: arm([-0.62, 0.02, -0.7], [0.42, 0.2, 0.9]) }; })();
 
+// 팔 들기: 위팔이 뻗을 방향과 팔꿈치가 굽을 방향을 함께 정합니다. 팔뚝은 x 회전(팔꿈치가 실제로 굽는 방향)으로만 굽습니다
+const lift = (dir, bend) => { const r = place(dir, bend), l = flip(r); return { R: [r[0], r[1], r[2] + REST], L: [l[0], l[1], l[2] - REST] }; };
+const WAVE = lift([-0.7, -0.3, 0.5], [0.1, 0.95, 0.35]), CHEER = lift([-0.3, 1, 0.1], [0.9, 0.2, 0.25]), CARRY = lift([-0.8, 0.5, 0.12], [0.55, 0.85, 0]), HUG = lift([-0.12, -0.12, 1], [0.95, 0.15, 0.1]);
+
 // 자세: 관절마다 [x, y, z] 회전. y 는 몸 높이 변화, lean 은 몸 전체 기울기.
 const ZERO = [0, 0, 0], SIDES = ['L', 'R'];
 const POSES = {
@@ -112,20 +116,20 @@ const POSES = {
   drink: (t) => { const u = Math.max(0, S(t * 0.9)); return { ...POSES.sit(t), armR: [-0.5 - u * 0.75, 0, -0.35], foreR: [-0.9 - u * 1.15, 0, 0.5], head: [-u * 0.3, S(t * 0.4) * 0.2, 0], torso: [-u * 0.1, S(t * 0.7) * 0.08, S(t * 0.8) * 0.06] }; },
   drum: (t) => ({ ...POSES.sit(t), armL: [-0.7 - Math.max(0, S(t * 6)) * 0.6, 0, 0.1], armR: [-0.7 - Math.max(0, -S(t * 6)) * 0.6, 0, -0.1], foreL: [-0.8, 0, 0], foreR: [-0.8, 0, 0] }),
   strum: (t) => ({ ...POSES.sit(t), armL: [-0.75, 0, 0.35 + S(t * 1.5) * 0.15], armR: [-0.7 + S(t * 5) * 0.12, 0, -0.1], foreL: [-0.55, 0, 0], foreR: [-0.7 + S(t * 5) * 0.2, 0, 0], head: [0.25, 0, S(t * 0.8) * 0.08] }),
-  dance: (t) => { const a = S(t * 1.25), b = S(t * 1.25 + 1.2); return { y: -Math.abs(S(t * 2.5)) * 0.035, torso: [a * 0.05, b * 0.35, a * 0.08], head: [0.06, -b * 0.25, a * 0.12], armL: [-0.25, 0, 1.45 + a * 0.55], armR: [-0.25, 0, -1.45 + a * 0.55], foreL: [-0.25, 0, 0.25 + b * 0.35], foreR: [-0.25, 0, -0.25 + b * 0.35] }; },
+  dance: (t) => { const a = S(t * 1.25), b = S(t * 1.25 + 1.2); return { y: -Math.abs(S(t * 2.5)) * 0.035, torso: [a * 0.05, b * 0.35, a * 0.08], head: [0.06, -b * 0.25, a * 0.12], armL: [-0.25, 0, 1.45 + a * 0.55], armR: [-0.25, 0, -1.45 + a * 0.55], foreL: [-0.32 - b * 0.16, 0, 0.1], foreR: [-0.32 + b * 0.16, 0, -0.1] }; },
   greet: () => ({ torso: [0.55, 0, 0], head: [0.2, 0, 0], armL: [-0.45, 0, -0.12], armR: [-0.45, 0, 0.12], foreL: [-0.6, 0, -0.35], foreR: [-0.6, 0, 0.35] }),
   point: (t) => ({ torso: [0.05, 0.15, 0], armR: [-1.55, 0, -0.1], foreR: [-0.05, 0, 0], armL: [0.05, 0, 0.2], foreL: [-0.5 + S(t * 2) * 0.05, 0, 0] }),
   offer: (t) => ({ torso: [0.12, 0, 0], armL: [-1.1, 0, -0.05], armR: [-1.1, 0, 0.05], foreL: [-0.35 + S(t * 1.5) * 0.03, 0, 0], foreR: [-0.35 + S(t * 1.5) * 0.03, 0, 0] }),
-  wave: (t) => ({ armR: [-0.35, 0, -1.75 + S(t * 7) * 0.08], foreR: [0, 0, -1.42 + S(t * 7) * 0.36], armL: [0.05, 0, 0.13], head: [0, 0, S(t * 2) * 0.08] }),
-  cheer: (t) => ({ y: Math.max(0, S(t * 7)) * 0.1, armL: [-0.2, 0, 2.65 + S(t * 7) * 0.2], armR: [-0.2, 0, -2.65 - S(t * 7) * 0.2], foreL: [-0.2, 0, 0], foreR: [-0.2, 0, 0], head: [-0.25, 0, 0] }),
+  wave: (t) => ({ armR: WAVE.R, foreR: [-1.8 + S(t * 6.5) * 0.24, 0, 0], armL: [0.05, 0, 0.13], head: [0, 0, S(t * 2) * 0.08] }),
+  cheer: (t) => ({ y: Math.max(0, S(t * 7)) * 0.1, armL: CHEER.L, armR: CHEER.R, foreL: [-0.45 - S(t * 7) * 0.25, 0, 0], foreR: [-0.45 - S(t * 7) * 0.25, 0, 0], head: [-0.25, 0, 0] }),
   guard: (t) => ({ torso: [S(t * 1.4) * 0.01, 0, 0], armR: [-0.55, 0, -0.18], foreR: [-1.0, 0, 0], armL: [0.05, 0, 0.12], foreL: [-0.12, 0, 0] }),
   archer: (t) => { const u = (t * 0.4) % 1, d = u < 0.6 ? Math.min(1, u * 2.4) : 0; return { draw: d, torso: BOW.torso, head: [0, 1.0, 0], armL: BOW.armL, foreL: ZERO, armR: mix(BOW.near[0], BOW.full[0], d), foreR: mix(BOW.near[1], BOW.full[1], d), legL: [-0.15, 0, 0.18], legR: [0.15, 0, -0.18] }; },
   climb: (t) => { const a = S(t * 6); return { torso: [0.12, 0, 0], armL: [-2.5 + a * 0.4, 0, 0.1], armR: [-2.5 - a * 0.4, 0, -0.1], foreL: [-0.5, 0, 0], foreR: [-0.5, 0, 0], legL: [-0.7 - a * 0.5, 0, 0], legR: [-0.7 + a * 0.5, 0, 0], shinL: [1.0, 0, 0], shinR: [1.0, 0, 0] }; },
-  hug: () => ({ torso: [0.12, 0, 0], head: [0, 0.5, 0.15], armL: [-1.35, 0, -0.2], armR: [-1.35, 0, 0.2], foreL: [-0.2, 0, -1.1], foreR: [-0.2, 0, 1.1] }),
-  struggle: (t) => ({ torso: [-0.15, S(t * 9) * 0.15, 0], head: [-0.3, S(t * 8) * 0.3, 0], armL: [-0.7, 0, 1.2 + S(t * 13) * 0.4], armR: [-0.7, 0, -1.2 + S(t * 12) * 0.4], foreL: [-0.6, 0, 0], foreR: [-0.6, 0, 0], legL: [S(t * 11) * 0.4, 0, 0], legR: [-S(t * 11) * 0.4, 0, 0] }),
+  hug: () => ({ torso: [0.12, 0, 0], head: [0, 0.5, 0.15], armL: HUG.L, armR: HUG.R, foreL: [-1.15, 0, 0], foreR: [-1.15, 0, 0] }),
+  struggle: (t) => ({ torso: [-0.15, S(t * 9) * 0.15, 0], head: [-0.3, S(t * 8) * 0.3, 0], armL: [-0.8 + S(t * 8) * 0.25, 0, 0.9 + S(t * 7) * 0.2], armR: [-0.8 + S(t * 7.4) * 0.25, 0, -0.9 + S(t * 8.3) * 0.2], foreL: [-0.9 + S(t * 9) * 0.25, 0, 0], foreR: [-0.9 + S(t * 8) * 0.25, 0, 0], legL: [S(t * 11) * 0.4, 0, 0], legR: [-S(t * 11) * 0.4, 0, 0] }),
   fall: () => ({ y: -0.2, lean: -1.35, armL: [-0.6, 0, 1.6], armR: [-0.4, 0, -1.5], foreL: [-0.4, 0, 0], foreR: [-0.4, 0, 0], legL: [-0.5, 0, 0.2], legR: [-0.2, 0, -0.2], shinL: [0.6, 0, 0] }),
   pray: (t) => ({ torso: [0.08, 0, 0], head: [0.22, 0, 0], armL: [-0.75, 0, -0.2], armR: [-0.75, 0, 0.2], foreL: [-1.15, 0, -0.35], foreR: [-1.15, 0, 0.35] }),
-  carry: (t) => { const w = POSES.walk(t, 0.8); return { ...w, armL: [-0.3, 0, 2.5], armR: [-0.3, 0, -2.5], foreL: [-0.4, 0, 0.55], foreR: [-0.4, 0, -0.55] }; },
+  carry: (t) => { const w = POSES.walk(t, 0.8); return { ...w, armL: CARRY.L, armR: CARRY.R, foreL: [-1.55, 0, 0], foreR: [-1.55, 0, 0] }; },
 };
 
 
@@ -134,16 +138,20 @@ const damp = THREE.MathUtils.damp;
 const DRIVE = [['pelvis', 'torso', 0.15], ['spine_01', 'torso', 0.55], ['spine_02', 'torso', 1], ['spine_03', 'torso', 1], ['neck_01', 'neck', 1], ['head', 'head', 1]];
 for (const [s, S1] of [['l', 'L'], ['r', 'R']]) DRIVE.push(['clavicle_' + s, 'torso', 1], ['upperarm_' + s, 'arm' + S1, 1], ['lowerarm_' + s, 'fore' + S1, 1], ['hand_' + s, 'fore' + S1, 1], ['thigh_' + s, 'leg' + S1, 1], ['calf_' + s, 'shin' + S1, 1], ['foot_' + s, 'shin' + S1, 1]);
 const FACE = { cheer: { smile: 0.8 }, wave: { smile: 0.7 }, greet: { smile: 0.4 }, dance: { smile: 0.25 }, drink: { smile: 0.5 }, run: { frown: 0.8, open: 0.25 }, struggle: { frown: 1, open: 0.7 }, fall: { frown: 0.6, open: 0.5 }, archer: { frown: 0.6 }, climb: { frown: 0.8, open: 0.2 }, point: { frown: 0.6 }, hug: { frown: 0.35 }, pray: { blink: 0.25 } };
+const GRIP = { wave: 0.03, cheer: 1.2, run: 0.95, walk: 0.45, offer: 0.1, pray: 0.12, greet: 0.15, dance: 0.12, carry: 0.2, point: 1.25, climb: 1, struggle: 0.8, guard: 0.5 }, LIMBS = ['armL', 'foreL', 'armR', 'foreR', 'legL', 'shinL', 'legR', 'shinR']; // GRIP: 자세마다 손을 얼마나 쥐는지
 const LOOKS = { idle: 1, talk: 1, offer: 1, guard: 0.7, wave: 1, cheer: 0.6, pray: 0.5 };
 const e1 = new THREE.Euler(), q1 = Q(), q2 = Q(), ID = Q();
 
 const step = THREE.MathUtils.smoothstep;
+// 겉에 두른 옷의 점마다 바로 밑에 있는 옷(저고리·바지)의 뼈 비율을 물려받습니다. 몸을 숙이거나 달려도 서로 떨어지지 않습니다
+const samples = (T, mesh, lo, hi) => { const g = mesh.geometry, p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, names = mesh.skeleton.bones.map((b) => b.name), out = []; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < lo || y > hi) continue; const w = []; let arm = 0; for (let j = 0; j < 4; j++) { const v = sw.getComponent(i, j); if (v > 0.01) { w.push(si.getComponent(i, j), v); if (/arm|hand|clavicle/.test(names[si.getComponent(i, j)])) arm += v; } } if (arm < 0.2) out.push({ x: p.getX(i), y, z: p.getZ(i), w }); } return out; };
+function borrow(x, y, z, src, r) { const sum = new Map(); let near = Infinity; for (const s of src) near = Math.min(near, (s.x - x) ** 2 + (s.y - y) ** 2 + (s.z - z) ** 2); for (const s of src) { const d = (s.x - x) ** 2 + (s.y - y) ** 2 + (s.z - z) ** 2 - near; if (d > r * r * 9) continue; const g = Math.exp(-d / (2 * r * r)); for (let j = 0; j < s.w.length; j += 2) sum.set(s.w[j], (sum.get(s.w[j]) || 0) + g * s.w[j + 1]); } const a = [...sum].sort((m, n) => n[1] - m[1]).slice(0, 4), t = a.reduce((m, n) => m + n[1], 0) || 1; return a.map(([b, v]) => [b, v / t]); }
 // 자락의 점마다 어느 뼈를 얼마나 따라갈지: 허리는 골반, 아래로 갈수록 가까운 쪽 다리, 무릎 밑은 종아리
-function weigh(geo, bones, T, y0) {
+function weigh(geo, bones, T, y0, src, short) {
   const p = geo.attributes.position, k = T.k, hip = T.hip, knee = T.bone.calf_l.p.y, at = (n) => bones.indexOf(n), I = [], W = []; let a = 0.01; for (let i = 0; i < p.count; i++) a = Math.max(a, Math.abs(p.getX(i)));
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i), leg = 0.94 * (1 - step(y, hip - 0.17 * k, hip + 0.03 * k)), l = step(p.getX(i) / a, -0.5, 0.5), c = 1 - step(y, knee - 0.12 * k, knee + 0.05 * k), up = step(y, hip + 0.03 * k, y0);
-    const w = [[at('pelvis'), (1 - leg) * (1 - up * 0.6)], [at('spine_01'), (1 - leg) * up * 0.6], [at('thigh_l'), leg * l * (1 - c)], [at('thigh_r'), leg * (1 - l) * (1 - c)], [at('calf_l'), leg * l * c], [at('calf_r'), leg * (1 - l) * c]].sort((m, n) => n[1] - m[1]).slice(0, 4), sum = w.reduce((m, n) => m + n[1], 0);
+    const w = [[at('pelvis'), (1 - leg) * (1 - up * 0.6)], [at('spine_01'), (1 - leg) * up * 0.6], [at('thigh_l'), leg * l * (1 - c)], [at('thigh_r'), leg * (1 - l) * (1 - c)], [at('calf_l'), leg * l * c], [at('calf_r'), leg * (1 - l) * c]], own = short ? 0 : 1 - step(y, hip - 0.14 * k, hip + 0.02 * k); w.forEach((m) => { m[1] *= own; }); if (own < 1) for (const [b, v] of borrow(p.getX(i), y, p.getZ(i), src, 0.03 * k)) { const m = w.find((n) => n[0] === b); if (m) m[1] += v * (1 - own); else w.push([b, v * (1 - own)]); } w.sort((m, n) => n[1] - m[1]); w.length = Math.min(w.length, 4); while (w.length < 4) w.push([0, 0]); const sum = w.reduce((m, n) => m + n[1], 0);
     for (const [b, v] of w) { I.push(b); W.push(v / sum); }
   }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(I, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(W, 4));
@@ -153,7 +161,7 @@ function trim(mesh, T, o) {
   const g = mesh.geometry.clone(), p = g.attributes.position.clone(), n = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, k = T.k, names = mesh.skeleton.bones.map((b) => b.name), ny = T.bone.neck_01.p.y, joint = { upperarm_l: T.bone.upperarm_l.p, upperarm_r: T.bone.upperarm_r.p }, v = V();
   for (let i = 0; i < p.count; i++) {
     let m = 0; v.fromBufferAttribute(p, i); for (let j = 0; j < 4; j++) { const b = names[si.getComponent(i, j)], w = sw.getComponent(i, j); if (joint[b]) m += w * (1 - step(v.distanceTo(joint[b]), 0.1 * k, 0.17 * k)); else if (/spine|clavicle|pelvis/.test(b)) m += w; }
-    m *= 0.034 * k * (1 - step(v.y, ny - 0.03 * k, ny + 0.02 * k)); if (!o.armor) m = 0; v.set(v.x - n.getX(i) * m, v.y - n.getY(i) * m, v.z - n.getZ(i) * m);
+    m *= 0.034 * k * (1 - step(v.y, ny - 0.03 * k, ny + 0.02 * k)); if (!o.armor) { let body = 0; for (let j = 0; j < 4; j++) if (/spine|pelvis/.test(names[si.getComponent(i, j)])) body += sw.getComponent(i, j); m = o.skirt === 'chima' ? 0 : 0.03 * k * body * (1 - step(v.y, T.hip + 0.185 * k, T.hip + 0.235 * k)); } // 허리띠 아래는 자락 안으로 들입니다 v.set(v.x - n.getX(i) * m, v.y - n.getY(i) * m, v.z - n.getZ(i) * m);
     const s = v.x > 0 ? 'l' : 'r', a = T.bone['lowerarm_' + s].p, d = T.bone['hand_' + s].p.clone().sub(a), t = v.clone().sub(a).dot(d) / d.lengthSq(); let arm = 0, body = 0; for (let j = 0; j < 4; j++) { const b = names[si.getComponent(i, j)], w = sw.getComponent(i, j); if (/lowerarm|hand/.test(b)) arm += w; else if (/spine|pelvis/.test(b)) body += w; }
     if (arm > 0.5 && t > 0.87) v.addScaledVector(d, 0.96 - t); if (o.skirt === 'chima' && body > 0.5 && v.y < T.hip + 0.168 * k) v.y = T.hip + 0.142 * k; p.setXYZ(i, v.x, v.y, v.z);
   }
@@ -169,12 +177,12 @@ export class Person extends THREE.Group {
     const root = clone(T.scene); this.model.add(root); this.b = {}; this.faces = []; this.fine = []; this.near = true;
     root.traverse((m) => { if (m.isBone) this.b[m.name] = m; else if (m.isSkinnedMesh) { // 부위마다 따로 계산하지 않게 뼈대를 함께 씁니다
       const id = m.skeleton.bones.map((b) => b.name).join() + m.skeleton.boneInverses.map((x) => x.elements[12].toFixed(4) + x.elements[13].toFixed(4)).join(), one = ((this.skeletons ||= {})[id] ||= m.skeleton); if (one !== m.skeleton) m.bind(one, m.bindMatrix); this.dress(m, kindOf(m)); (this.cloths ||= {})[kindOf(m)] = m; } });
-    this.r = Object.fromEntries(JOINTS.map((n) => [n, V()])); this.w = Object.fromEntries([...JOINTS, 'neck'].map((n) => [n, Q()]));
+    this.r = Object.fromEntries(JOINTS.map((n) => [n, V()])); this.w = Object.fromEntries([...JOINTS, 'neck'].map((n) => [n, Q()])); this.limb = Object.fromEntries(LIMBS.map((n) => [n, Q()]));
     // 손에 쥐는 물건과 모자를 다는 자리: 축은 항상 몸 기준(위 +Y, 앞 +Z)
     this.j = { head: this.mount('head', T.head, T.hs), foreL: this.mount('hand_l', T.palm.l, 1 / this.s), foreR: this.mount('hand_r', T.palm.r, 1 / this.s) };
     if (o.hat) { const key = ['hat', o.hat, o.old, o.helm, o.flap, o.bandColor, o.pin].join(), h = new THREE.Mesh(once(key, () => { const g = hatKit(o).geometry(); g.userData.shared = true; return g; }), o.mat || (/helmet|kabuto|jingasa/.test(o.hat) ? steel : paint)); if (/helmet|kabuto|jingasa|jeonrip|band/.test(o.hat)) { h.scale.set(o.hat === 'band' ? 1.1 : 1.04, 1, o.hat === 'band' ? 1.19 : 1.13); h.position.z = 0.008; } this.j.head.add(h); }
     this.outfit(o, T); root.traverse((m) => { if (m.isSkinnedMesh && m.visible && /lashes|brows|eyes|shoe|ribbon/.test(m.name)) this.fine.push(m); });
-    this.grip = { l: 0.35, r: 0.35 }; this.fingers();
+    this.grip = { l: 0.35, r: 0.35 }; this.held = {}; this.fingers();
     if (!o.noShadow) { this.shadow = new THREE.Mesh(shadowGeo, once('shadowMat', () => new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false }))); this.shadow.position.y = 0.012; this.shadow.renderOrder = 1; this.shadow.scale.setScalar(o.skirt === 'chima' ? 1.15 : 0.95); this.add(this.shadow); }
     this.t = rand(0, 10); this.nextBlink = rand(0.5, 4); this.pose = 'idle'; this.path = null; this.faceY = null; this.view = null; this.lip = null; this.mouth = 0;
     this.update(0, 1);
@@ -197,6 +205,9 @@ export class Person extends THREE.Group {
   part(geo, mat, parent) { const m = new THREE.Mesh(geo, this.opts.mat || mat); parent.add(m); return m; }
   outfit(o, T) {
     const k = T.k, id = [o.model, T.lo], hipY = T.hip, seg = T.lo ? 32 : 72, waist = hipY + 0.13 * k, L = (y, add, m = 1) => { const f = T.fit(y); return { y, a: (f.a + add * k) * m, f: (f.f + add * k) * m, b: (f.b + add * k) * m }; };
+    let src; const leg0 = this.cloths.bottom, under = () => (src ||= [...samples(T, leg0, hipY - 0.3 * k, waist - 0.02 * k), ...samples(T, this.cloths.top, waist - 0.04 * k, 9)]);
+    const worn = (geo, mat) => { const m = new THREE.SkinnedMesh(geo, o.mat || mat); m.boundingSphere = leg0.boundingSphere; m.boundingBox = leg0.boundingBox; leg0.parent.add(m); m.position.copy(leg0.position); m.quaternion.copy(leg0.quaternion); m.scale.copy(leg0.scale); m.bind(leg0.skeleton, leg0.bindMatrix); return m; };
+    const band = (key, levels, mat) => { const geo = once([key, 'w', ...id].join(), () => shell(levels(), { seg: 40 })); if (!geo.attributes.skinIndex) weigh(geo, leg0.skeleton.bones.map((b) => b.name), T, waist, under(), true); return worn(geo, mat); }; // 허리띠도 옷과 함께 움직입니다
     const skirt = (key, y0, y1, r, amp, folds, inset, mat, uv = {}) => { // 허리에서 자락까지 퍼지는 치마
       const geo = once(['sk', key, ...id].join(), () => { const n = T.lo ? 7 : 12, top = L(y0, inset), lv = []; for (let i = 0; i <= n; i++) { const t = i / n, e = Math.pow(t, 0.72); lv.push({ y: y0 + (y1 - y0) * t, a: top.a + (r * k - top.a) * e, f: top.f + (r * k * 0.92 - top.f) * e, b: top.b + (r * k - top.b) * e }); }
         return shell(lv, { seg, ...uv, fold: (a, t) => amp * Math.min(1, t * 1.6) * (Math.pow(Math.abs(Math.sin((a * folds) / 2 + Math.sin(a * 3) * 0.6)), 0.8) - 0.5 + 0.35 * Math.sin(a * 5 + t * 2)) }); });
@@ -204,14 +215,14 @@ export class Person extends THREE.Group {
         if (!geo.morphAttributes.position) { const p = geo.attributes.position, D = []; let ta = 0; for (let i = 0; i <= seg; i++) ta = Math.max(ta, Math.abs(p.getX(i))); for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), t = Math.max(0, (y0 - p.getY(i)) / (y0 - y1)), now = ta + (r * k - ta) * Math.pow(t, 0.72), f = (ta * (0.92 + 0.08 * Math.min(1, t * 6)) + (0.6 * k - ta) * Math.pow(Math.max(0, (t - 0.07) / 0.93), 0.62)) / now - 1; D.push(x * f, 0, z * f); } geo.morphAttributes.position = [new THREE.Float32BufferAttribute(D, 3)]; geo.morphTargetsRelative = true; }
         const m = this.part(geo, mat, this.model); this.skirt = m; m.y0 = y0; return m; }
       // 다리뼈를 따라가는 자락: 걷거나 앉을 때 무릎이 옷을 뚫지 않습니다
-      const leg = this.cloths.bottom, bones = leg.skeleton.bones.map((b) => b.name); if (!geo.attributes.skinIndex) weigh(geo, bones, T, y0);
-      const m = new THREE.SkinnedMesh(geo, o.mat || mat); m.boundingSphere = leg.boundingSphere; m.boundingBox = leg.boundingBox; leg.parent.add(m); m.position.copy(leg.position); m.quaternion.copy(leg.quaternion); m.scale.copy(leg.scale); m.bind(leg.skeleton, leg.bindMatrix); this.robe = m; return m;
+      const leg = this.cloths.bottom, bones = leg.skeleton.bones.map((b) => b.name); if (!geo.attributes.skinIndex) weigh(geo, bones, T, y0, under(), key === 'hem');
+      return (this.robe = worn(geo, mat));
     };
     const top = this.cloths.top; top.geometry = once(['trim', !!o.armor, o.skirt, ...id].join(), () => trim(top, T, o));
     if (o.skirt === 'chima') skirt('chima', hipY + 0.2 * k, 0.012, 0.4, 0.13, T.lo ? 14 : 24, -0.004, cloth(o.bottom || '#8e2f3f', { double: true, rx: 0.25, ry: 0.1, n: 0.35 }), { u: 24, v: 6 });
     if (o.skirt === 'robe') { skirt('robe', waist, 0.24 * k, 0.29, 0.07, 9, 0.006, cloth(o.top || WHITE, { double: true, rx: 0.12, ry: 0.05, n: 0.13 })); }
-    if (!o.skirt && !o.armor) { skirt('hem', waist + 0.05 * k, hipY - 0.07 * k, 0.205, 0.05, 5, 0.004, cloth(o.top || WHITE, { double: true, rx: 0.12, ry: 0.05, n: 0.13 })); this.part(once(['tie', ...id].join(), () => shell([L(waist + 0.026 * k, 0.02), L(waist + 0.054 * k, 0.02)], { seg: 32 })), cloth(o.bandColor || o.bottom || WHITE, { double: true, n: 0.2 }), this.mount('spine_01', V(), 1)); }
-    if (o.belt && !o.armor) this.part(once(['belt', ...id].join(), () => shell([L(waist - 0.012 * k, 0.012), L(waist + 0.012 * k, 0.012)], { seg: 32 })), cloth(o.belt, { double: true }), this.mount('spine_01', V(), 1));
+    if (!o.skirt && !o.armor) { skirt('hem', waist + 0.05 * k, hipY - 0.07 * k, 0.205, 0.05, 5, 0.004, cloth(o.top || WHITE, { double: true, rx: 0.12, ry: 0.05, n: 0.13 })); band('tie', () => [L(waist + 0.022 * k, 0.014), L(waist + 0.026 * k, 0.02), L(waist + 0.054 * k, 0.02), L(waist + 0.058 * k, 0.012)], cloth(o.bandColor || o.bottom || WHITE, { double: true, n: 0.2 })); }
+    if (o.belt && !o.armor) band('belt', () => [L(waist - 0.014 * k, 0.014), L(waist + 0.012 * k, 0.015)], cloth(o.belt, { double: true }));
     if (!o.armor) return;
     const mat = armor(o.weave || 'lamellar', o.armor, o.accent || GOLD), sy = T.bone.upperarm_l.p.y, ny = T.bone.neck_01.p.y;
     const body = once(['cu', ...id].join(), () => { const lv = [], a = hipY + 0.06 * k, b = sy - 0.075 * k; for (let i = 0; i <= 8; i++) lv.push(L(a + ((b - a) * i) / 8, 0.018)); const t = L(sy - 0.06 * k, 0.018); lv.push({ y: sy + 0.018 * k, a: 0.18 * k, f: t.f * 0.88, b: t.b }, { y: sy + 0.062 * k, a: 0.134 * k, f: t.f * 0.66, b: t.b * 0.88 }, { y: ny + 0.012 * k, a: 0.074 * k, f: 0.062 * k, b: 0.075 * k }); return shell(lv, { seg: T.lo ? 28 : 48 }); });
@@ -222,14 +233,14 @@ export class Person extends THREE.Group {
     const pad = once(['pad', ...id].join(), () => { const p = [[0.092, -0.17], [0.09, -0.08], [0.082, -0.005], [0.06, 0.035], [0.02, 0.055]].map(([x, y]) => new THREE.Vector2(x * k, y * k)), g = new THREE.LatheGeometry(p, 18), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 10, u.getY(i) * 4); g.userData.shared = true; return g; });
     for (const s of ['l', 'r']) this.part(pad, o.pad ? armor(o.weave || 'lamellar', o.pad, o.accent || GOLD) : mat, this.mount('upperarm_' + s, T.bone['upperarm_' + s].p, 1));
   }
-  fingers() { for (const c of this.T.curl) this.b[c.id].quaternion.copy(this.T.bone[c.id].local).multiply(q1.setFromAxisAngle(c.axis, this.grip[c.s] * (c.i === 1 ? 0.8 : 1))); }
+  fingers() { for (const c of this.T.curl) this.b[c.id].quaternion.copy(this.T.bone[c.id].local).multiply(q1.setFromAxisAngle(c.axis, (c.f === 'index' && c.s === 'r' && this.index > 0 && !this.held.r ? this.index : this.grip[c.s]) * (c.i === 1 ? 0.8 : 1))); }
 
   // 멀리 있으면 속눈썹·신발 같은 잔부분을 그리지 않습니다 (헤드셋에서 그리는 횟수를 줄임)
   lod(near) { if (near === this.near) return; this.near = near; for (const m of this.fine) m.visible = near; }
   play(pose) { this.pose = pose; return this; }
   at(x, y, z, yaw) { this.position.set(x, y, z); if (yaw !== undefined) { this.rotation.y = yaw; this.faceY = null; } return this; }
   face(x, z) { this.faceY = Math.atan2(x - this.position.x, z - this.position.z); return this; }
-  hold(obj, hand = 'R') { this.j['fore' + hand].add(obj); this.grip[hand.toLowerCase()] = 1.25; this.fingers(); return this; }
+  hold(obj, hand = 'R') { this.j['fore' + hand].add(obj); this.held[hand.toLowerCase()] = true; this.grip[hand.toLowerCase()] = 1.25; this.fingers(); return this; }
   // 목적지까지 이동. 점을 여러 개 주면 차례로 지나갑니다.
   go(points, { speed = 1.2, pose = 'walk', then = 'idle' } = {}) {
     if (typeof points[0] === 'number') points = [points];
@@ -265,7 +276,9 @@ export class Person extends THREE.Group {
       if (n === 'head' && hw) { x = x * 0.6 + hx * hw; y = y * (1 - hw) + hy * hw; }
       if (n === 'armL') z += 0.1; if (n === 'armR') z -= 0.1; if ((this.skirt || this.robe) && /leg|shin/.test(n) && !(target.y < -0.4)) x *= long ? 0.6 : this.pose === 'run' ? 0.72 : 1;
       const kk = n === 'head' ? (snap ? k : 5) : k; r.x = damp(r.x, x, kk, d); r.y = damp(r.y, y, kk, d); r.z = damp(r.z, z, kk, d);
+      const l = this.limb[n]; if (l) l.slerp(q1.setFromEuler(e1.set(x, y, z)), snap ? 1 : 1 - Math.exp(-9 * dt)); // 팔다리는 가장 짧은 길로 돌려 자세가 바뀔 때 뒤틀리지 않습니다
     }
+    if (this.near) { const want = GRIP[this.pose] ?? 0.35, f = this.pose === 'point' ? 0.05 : -1; let moved = this.index !== f; this.index = f; for (const s in this.grip) if (!this.held[s]) { const w = this.pose === 'point' && s === 'l' ? 0.35 : want, g = this.grip[s]; if (Math.abs(g - w) > 0.01) { this.grip[s] = damp(g, w, snap ? 1e6 : 9, d); moved = true; } } if (moved) this.fingers(); }
     const drop = (target.y || 0) * (target.y < -0.4 ? (this.T.hip * this.s) / 0.86 : 1);
     this.body.position.y = damp(this.body.position.y, drop, k, d); this.body.rotation.x = damp(this.body.rotation.x, target.lean || 0, snap ? 1e6 : 6, d);
     this.pose3d(); this.express(dt, snap);
@@ -278,7 +291,7 @@ export class Person extends THREE.Group {
   pose3d() {
     const w = this.w, r = this.r, rot = (this.rot ||= (n) => q1.setFromEuler(e1.set(r[n].x, r[n].y, r[n].z))), B = this.T.bone, A = this.T.align, W = (this.W ||= {});
     w.torso.copy(rot('torso')); w.neck.copy(ID).slerp(rot('head'), 0.45).premultiply(w.torso); w.head.copy(w.torso).multiply(rot('head'));
-    for (const s of SIDES) { w['arm' + s].copy(w.torso).multiply(rot('arm' + s)); w['fore' + s].copy(w['arm' + s]).multiply(rot('fore' + s)); w['leg' + s].copy(rot('leg' + s)); w['shin' + s].copy(w['leg' + s]).multiply(rot('shin' + s)); }
+    for (const s of SIDES) { const l = this.limb; w['arm' + s].copy(w.torso).multiply(l['arm' + s]); w['fore' + s].copy(w['arm' + s]).multiply(l['fore' + s]); w['leg' + s].copy(l['leg' + s]); w['shin' + s].copy(w['leg' + s]).multiply(l['shin' + s]); }
     for (const [name, j, part] of DRIVE) {
       const b = B[name], world = (W[name] ||= Q()); world.copy(part < 1 ? q2.copy(ID).slerp(w[j], part) : w[j]); if (A[name]) world.multiply(A[name]); world.multiply(b.q);
       this.b[name].quaternion.copy(q2.copy(W[b.parent] || B[b.parent]?.q || ID).invert()).multiply(world);
@@ -296,6 +309,12 @@ export class Person extends THREE.Group {
 // ── 소품 ──
 export function spear() { const k = new Kit().cyl(0.014, 0.014, 2.3, '#5c3b22', { p: [0, 0.15, 0] }); k.add(new THREE.ConeGeometry(0.028, 0.24, 6), '#c9ced6', { p: [0, 1.4, 0] }); k.ball(0.045, '#b52a25', { p: [0, 1.25, 0], s: [1, 1.3, 1] }); const m = k.mesh(); m.rotation.x = 1.55; return m; }
 export function sword() { const k = new Kit().box(0.012, 0.8, 0.035, '#cfd5dd', { p: [0, 0.5, 0] }).box(0.05, 0.02, 0.09, GOLD, { p: [0, 0.1, 0] }).cyl(0.016, 0.016, 0.2, '#2a1c18'); const m = k.mesh(); m.rotation.x = 1.4; return m; }
+// 파발꾼 차림: 등에 멘 문서 보따리와 허리춤의 방울
+export function courier() {
+  const p = cast.man({ hat: 'jeonrip', top: '#a89474', bottom: '#8d7a5d', bandColor: '#a63a2c' }), T = p.T, k = T.k, y = T.bone.upperarm_l.p.y - 0.13 * k, b = -T.fit(y).b - 0.05 * k;
+  const pack = new Kit().cyl(0.075, 0.075, 0.4, '#b8a06c', { p: [0, y, b], r: [0, 0, Math.PI / 2 + 0.35], seg: 16 }).ring(0.077, 0.012, '#8f2f25', { p: [-0.1, y + 0.036, b], r: [0, Math.PI / 2, 0.35], seg: 18 }).ring(0.077, 0.012, '#8f2f25', { p: [0.1, y - 0.036, b], r: [0, Math.PI / 2, 0.35], seg: 18 }).box(0.13, 0.09, 0.02, '#efe6d0', { p: [0, y, b - 0.075], r: [0, 0, 0.35], shade: 0 }).mesh();
+  p.mount('spine_02', V(), 1).add(pack); const bell = new Kit().ball(0.028, GOLD, { p: [0.13 * k, T.hip + 0.12 * k, T.fit(T.hip + 0.13 * k).f + 0.02 * k], seg: 10 }).beam([0.13 * k, T.hip + 0.14 * k, T.fit(T.hip + 0.13 * k).f + 0.02 * k], [0.12 * k, T.hip + 0.19 * k, T.fit(T.hip + 0.13 * k).f + 0.01 * k], 0.005, '#a63a2c').mesh(); p.mount('spine_01', V(), 1).add(bell); return p;
+}
 export function cup() { return new Kit().lathe([[0.012, 0], [0.028, 0.004], [0.036, 0.045], [0.03, 0.045]], '#e9e4d2').mesh(); }
 
 // ── 배역 ── (lo: 멀리 있는 군중용 가벼운 모델)

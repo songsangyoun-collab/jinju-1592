@@ -47,7 +47,14 @@ class Watch {
   tell() { for (const f of this.listeners) f(this); }
 }
 export const watch = new Watch();
-export const verdict = () => judge(watch.fix);
+// 집·실내 체험: 위치를 알 수 없는 기기에서 사용자가 "진주성이 아니다"라고 직접 확인한 경우에만 멀리 있는 것으로 봅니다.
+//  위치가 잡혀 현장으로 나오면 곧바로 무효이고, 현장 안내판 QR 이나 배경 인식으로 들어왔으면 쓸 수 없으며, 저장하지 않고 2시간 뒤 풀립니다.
+let homeUntil = 0, onSite = false;
+export const home = {
+  get on() { return homeUntil > Date.now(); }, get allowed() { return !onSite && judge(watch.fix) === 'unsure'; },
+  set(v) { homeUntil = v && this.allowed ? Date.now() + 2 * 3600e3 : 0; }, arrived() { onSite = true; homeUntil = 0; },
+};
+export const verdict = () => { const v = judge(watch.fix); if (v === 'danger' || v === 'safe') homeUntil = 0; return v === 'unsure' && home.on ? 'far' : v; };
 
 export const SAY = {
   danger: '지금 계신 곳은 의암·촉석루·강가 위험 구역입니다. 여기서는 시작할 수 없습니다. 기기를 벗고 성 안쪽 마당으로 나오세요.',
@@ -68,7 +75,7 @@ export class Guard {
   }
   // risk: 의암·촉석루 장면. 이 장면에서만 움직임을 좁게 제한합니다
   begin(spot) {
-    const { stage } = this; this.release(); this.spot = spot; this.risk = !!spot.risk; this.bad = 0; this.back = 0; this.base = null; this.lost = 0; this.start = null; this.active = stage.mode !== 'desktop'; this.warned = false;
+    const { stage } = this; this.release(); this.spot = spot; this.risk = !!spot.risk; this.bad = 0; this.back = 0; this.base = null; this.lost = 0; this.start = null; this.active = stage.mode !== 'desktop'; this.warned = false; this.away = verdict() === 'far'; // 진주성에서 먼 곳(집)에서는 움직임을 좁게 묶지 않고 기기의 경계 기능에 맡깁니다
     if (this.active && (this.risk || watch.fix)) watch.start();
     if (this.active && verdict() === 'danger') this.halt('zone');
   }
@@ -76,7 +83,7 @@ export class Guard {
   release() { if (this.halted) { this.stage.anchor.visible = this.stage.hud.follow.visible = true; audio.resume(); this.stage.hud.alarm(); } this.halted = null; this.stage.frozen = false; this.ring.visible = false; clearTimeout(this.timer); }
 
   locate() {
-    if (!this.active || this.halted === 'zone') return; const v = verdict(), f = watch.fix;
+    if (!this.active || this.halted === 'zone') return; const v = verdict(), f = watch.fix; if (this.away && v !== 'far') this.base = null; this.away = v === 'far';
     if (v === 'danger') { if (++this.bad >= 2 || f.accuracy <= 25) this.halt('zone'); return; } this.bad = 0;
     if (!this.risk || this.stage.xr) return; // 휴대폰은 움직임을 잴 수 없으므로 위치로 대신합니다
     if (v === 'unsure') { if (++this.lost >= 3) this.halt('signal'); return; } this.lost = 0;
@@ -84,7 +91,7 @@ export class Guard {
     const [ax, ay] = toXY(this.start), [bx, by] = toXY(f); if (Math.hypot(ax - bx, ay - by) > 8 + f.accuracy * 0.6) this.halt('walk');
   }
   update(dt, frame) { // 매 프레임 (새 객체를 만들지 않습니다)
-    const s = this.stage; if (!this.active || !this.risk || !s.xr || s.needAlign) return;
+    const s = this.stage; if (!this.active || !this.risk || this.away || !s.xr || s.needAlign) return;
     s.camera.getWorldPosition(eye); if (!this.base) { this.base = { x: eye.x, z: eye.z }; this.ring.position.set(eye.x, s.place.floor + 0.02, eye.z); return; }
     if (this.halted === 'zone' || this.halted === 'ended') return;
     if (frame && (this.seen = (this.seen + 1) % 12) === 0) { const space = s.renderer.xr.getReferenceSpace(), pose = space && frame.getViewerPose(space); this.blind = !pose || pose.emulatedPosition ? (this.blind || 0) + 1 : 0; }

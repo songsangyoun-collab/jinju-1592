@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { cast, spear } from '../people.js';
 import { Kit, rand, pick, paintFlat, glow } from '../kit.js';
 import { contacts } from '../gfx.js';
+import { furnish } from '../props.js';
 import { ground, mountains, trees, roof, place, lantern, lanterns, plaque } from '../world.js';
 
 export function build(d) {
@@ -16,6 +17,8 @@ export function build(d) {
   d.add(place(k.mesh(paintFlat), 0, 0, -24)); d.add(place(plaque('국립진주박물관', 3.4, 0.6), 0, 3.35, -18.55));
   const win = new Kit(); for (let i = 0; i < 5; i++) win.box(1.5, 2, 0.05, '#ffcf85', { p: [-4.4 + i * 2.2, 2, -20.45], shade: 0 }); d.add(win.mesh(glow));
   d.add(trees([[-13, -11, 1.7], [13, -12, 1.8], [-17, -4, 1.4], [17, -5, 1.6], [-11, 7, 1.5], [12, 8, 1.4]]));
+  furnish(d, [['lampstone', -4.7, -3.6], ['lampstone', 4.7, -3.6], ['sign', -4.2, -1.5, 0.95], ['sign', 4.2, -1.5, -0.95], ['flowers', -5.2, -5.2], ['flowers', 5.2, -5.2], ['flowers', -5.1, -2.5, 1], ['flowers', 5.1, -2.5, 1]], d.cast);
+  furnish(d, [['lampstone', -4.7, -10], ['lampstone', 4.7, -10], ['lampstone', -4.7, -15.5], ['lampstone', 4.7, -15.5], ['pagoda', -9, -8.6, 0.3], ['cannon', 8.6, -8.4, -0.5, 1.1], ['sign', 6.9, -7, -0.6], ['sign', -7, -7, 0.6], ['bench', -6.6, -1.4, 1.3], ['bench', 6.6, -1.4, -1.3], ['bench', -7.4, -12.4, 0.4], ['bench', 7.4, -12.4, -0.4], ['jars', 11.8, -4.2, -0.9], ['jangseung', -9.6, -14, 0.4, 1.1], ['jangseung', -8.5, -14.4, 0.3, 1.1, 0, { f: true }], ['flowers', -9, -6.9], ['flowers', 8.6, -6.4], ['flowers', -10.4, -9], ['flowers', 6.2, -14.6, 0, 1.2], ['flowers', -6.2, -14.6, 0, 1.2]]);
   const L0 = []; for (const s of [-1, 1]) for (let i = 0; i < 6; i++) L0.push([s * (2.7 + i * 0.12), 0, -2 - i * 2.4, 0.9, pick(['#ff9f45', '#ffcf70', '#ff7f6a', '#9fd6c2'])]); d.add(lanterns(L0), d.cast); d.add(contacts(L0.map(([x, y, z]) => [x, y, z, 0.55, 0.55])), d.cast);
   d.add(contacts([[0, 0, -18.4, 33, 2.4]])); d.shafts([[-4, 0, -9, 1.6, 15, 0.09], [4.5, 0, -11, 1.8, 16, 0.09], [0, 0, -14, 2, 17, 0.09]], { color: '#a9c2f5' }); d.drift(260, { color: '#ffce86', size: 0.018, fall: -0.09, wind: 0.08, alpha: 0.8 }); // 떠오르는 불티
   d.kim = d.person(cast.kim(), -0.95, 0, -4.6, 0.15, 'guard'); d.nongae = d.person(cast.nongae(), 0.95, 0, -4.6, -0.15, 'pray');

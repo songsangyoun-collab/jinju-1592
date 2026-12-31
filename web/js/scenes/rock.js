@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { cast } from '../people.js';
 import { Kit, rand, rock, glow } from '../kit.js';
 import { U } from '../gfx.js';
-import { boulders, mountains, pavilion, river, uiamRock, trees, petals, place, lantern } from '../world.js';
+import { furnish, scatter } from '../props.js';
+import { boulders, lanterns, mountains, pavilion, river, uiamRock, trees, petals, place, lantern } from '../world.js';
 
 const WATER = -1.25, RZ = -6.6;
 
@@ -49,6 +50,11 @@ export function build(d) {
   }
   d.shafts([[-0.3, WATER, RZ - 0.6, 1.7, 26, 0.13], [2.6, WATER, RZ - 3, 1.1, 26, 0.09], [-3.4, WATER, RZ - 2.4, 1, 26, 0.08]], { color: '#b9cdf5', dir: [52, 88, -215] }); // 달빛
   if (d.real) { d.viewer(0, WATER, 0); d.add(place(pool(), 0, WATER + 0.02, RZ), d.cast); } // 현실 배경: 땅 위에 남강 물결을 둥글게 펼치고 바위를 세웁니다
+  // 강가의 물건: 두 사람이 떨어지는 바위 오른쪽은 비워 둡니다. 현실 배경에서는 바닥 높이가 물 높이와 같습니다
+  const land = d.real ? WATER : 0, bank = d.real ? WATER : -0.5; furnish(d, [['incense', -1.35, -1.75, 0.3, 1, land], ['reeds', -3.3, -3, 0, 1, bank], ['reeds', 4.3, -3, 1, 0.9, bank], ['drift', 2.9, -2.1, 0.4, 0.8, land]], d.cast);
+  furnish(d, [['reeds', -6, -3, 0, 1.2, -0.7], ['reeds', -8.6, -3.3, 1, 1.1, -0.9], ['reeds', 6.6, -3.2, 2, 1.2, -0.8], ['reeds', 9.6, -3, 0, 1, -0.7], ['reeds', 13, -3.2, 1, 1.3, -0.9], ['reeds', -13, -3.2, 0, 1.2, -0.9], ['boat', 8.4, -1.6, 1.2, 1, 0], ['drift', -5.2, -1.2, 1.3, 1, 0], ['fish', 6.4, 0.8, -0.8], ['basket', 5.6, -0.6, 0, 1, 0, { c: ['#9fa6a4', '#7f8a8c'], flat: 0.5 }]]);
+  { const boat = d.add(place(scatter([['boat', 0, 0, 0, 0.9, 0, { float: true }], ['candle', 0, -0.1, 0, 0.5, 0.5, { float: true }]]), -3.7, WATER - 0.16, -8.4, 0.85), d.cast); let t = 0; d.tick((dt) => { t += dt; boat.position.y = WATER - 0.16 + Math.sin(t * 0.9) * 0.025; boat.rotation.z = Math.sin(t * 0.7) * 0.03; }); }
+  { const g = d.add(lanterns([[-5.4, 0, -11, 0.9, '#ffb45c'], [-2.2, 0, -12.5, 0.8, '#ffcf70'], [1.6, 0, -13.5, 0.9, '#ff9f45'], [5.8, 0, -12, 0.8, '#ffb0a0'], [9, 0, -16, 1, '#ffcf70'], [-9.5, 0, -15, 1, '#ff9f45'], [-13, 0, -21, 1.1, '#ffd9b0'], [3.6, 0, -21, 1.1, '#ffb45c'], [14, 0, -24, 1.2, '#ff9f45'], [-4, 0, -27, 1.2, '#ffcf70']])); let t = 0; d.tick((dt) => { t += dt; g.position.set(Math.sin(t * 0.11) * 0.8, WATER + 0.02 + Math.sin(t * 0.8) * 0.015, 0); }); } // 강물에 뜬 유등
   d.pair = new THREE.Group(); d.pair.position.set(0, 0, RZ); d.cast.add(d.pair);
   const put = (p, x, z, yaw, pose) => { p.at(x, 0.02, z, yaw).play(pose); p.update(0, 1); d.pair.add(p); d.people.push(p); return p; };
   d.nongae = put(cast.nongae(), -0.7, 0.35, 0.3, 'dance'); d.lord = put(cast.shogun({ hat: 'chonmage' }), 0.75, -0.35, -0.7, 'idle');

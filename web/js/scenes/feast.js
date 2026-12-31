@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { cast, cup } from '../people.js';
 import { Kit, rand, glow } from '../kit.js';
 import { contacts } from '../gfx.js';
+import { furnish, screen } from '../props.js';
 import { mountains, pavilion, river, table, lanterns, drum, gayageum, place, Flag, trees } from '../world.js';
 
 export function build(d) {
@@ -26,6 +27,8 @@ export function build(d) {
   d.shafts([[-3.6, 0, -2.6, 0.75, 9, 0.2], [-1.3, 0, -3.3, 0.6, 9, 0.16], [-5.6, 0, -1.2, 0.8, 9, 0.18], [1.4, 0, -4.2, 0.7, 9, 0.14]], { color: '#ffb27d' }); d.drift(260, { color: '#ffd9a6', size: 0.011, fall: 0.03, wind: 0.05, alpha: 0.75, box: [13, 3.6, 10] }); // 햇살 속 먼지
   d.band = [d.person(cast.woman({ lo: true, top: '#dbe3d2', bottom: '#3f5f6e' }), -5.6, 0.02, -3.6, 1.0, 'drum'), d.person(cast.woman({ lo: true, top: '#e8d3c3', bottom: '#6b4a72' }), 5.6, 0.02, -3.6, -1.0, 'strum')];
   d.add(place(drum(), -5.05, 0, -3.25, 1.0), d.cast); d.add(place(gayageum(), 5.1, 0.02, -3.25, 0.55), d.cast);
+  furnish(d, [['candle', -2.35, -4.2], ['candle', 4.55, -2.2], ['candle', -4.55, -2.2], ['candle', 4.5, 1.7], ['candle', -4.5, 1.7], ['wine', -4.1, -4.4], ['wine', 4.1, -4.5, 1], ['feast', -4.7, -0.9, Math.PI / 2], ['feast', 4.7, -0.9, Math.PI / 2], ['katana', -1.55, -4.15, 0.15], ['censer', -1.05, -3.3], ['wine', 4.9, 0.6, 2, 0.8], ['wine', -4.9, 0.6, 0.5, 0.8]], d.cast);
+  d.add(place(screen(3.9, 1.6), 0, 0, -4.72), d.cast); // 상석 뒤 산수 병풍
   d.dancers = [-1.35, 1.35].map((x, i) => d.person(cast.nongae({ top: i ? '#d9e4dc' : '#e6dcec', bottom: i ? '#3f6f74' : '#56518a', collar: '#5a4a80', ribbon: '#5a4a80', sleeve: i ? '#d9e4dc' : '#e6dcec' }), x, 0, -1.5, 0, 'dance'));
   d.nongae = d.person(cast.nongae(), 0, 0, -0.9, 0, 'dance');
 }

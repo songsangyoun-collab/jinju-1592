@@ -72,11 +72,12 @@
     <p class="guard-state" role="status"></p>
     <div class="guard-checks">
       <label><input type="checkbox"><span>평평한 바닥에 앉았고, 둘레 2m 안에 아무것도 없습니다.</span></label>
-      <label><input type="checkbox"><span>강가·계단·난간·성벽·바위에서 멀리 떨어져 있습니다.</span></label>
+      <label class="guard-site"><input type="checkbox"><span>강가·계단·난간·성벽·바위에서 멀리 떨어져 있습니다.</span></label>
       <label class="guard-guide"><input type="checkbox"><span>안내자가 바로 옆에서 이 자리를 직접 확인했습니다.</span></label>
     </div>
     <p class="guard-note">현장에서는 주변이 보이는 AR만 쓸 수 있습니다. 헤드셋은 처음 자리에서 1.2m 벗어나면 화면이 꺼집니다.</p>
     <button class="guard-again" type="button">위치 다시 확인</button>
+    <button class="guard-home" type="button" hidden>집·실내에서 해 보기 (진주성이 아님)</button>
   </section>
   <fieldset id="bg"><legend>배경</legend>
     <label><input type="radio" name="bg" value="real" checked><span>현실 위에 인물만</span></label>

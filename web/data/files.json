@@ -59,6 +59,7 @@
     "js/main.js",
     "js/people.js",
     "js/place.js",
+    "js/props.js",
     "js/safety.js",
     "js/spots.js",
     "js/stage.js",

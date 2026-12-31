@@ -5,7 +5,7 @@ import { audio } from './audio.js';
 import * as loc from './locate.js';
 import { loadPeople } from './people.js';
 import { quality, saveQuality } from './gfx.js';
-import { ZONE, LANDMARK, SAY, watch, verdict } from './safety.js';
+import { ZONE, LANDMARK, SAY, watch, verdict, home } from './safety.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const query = new URLSearchParams(location.search);
@@ -46,6 +46,7 @@ function drawHome() {
 }
 
 function openSpot(s, how) {
+  if (how) home.arrived(); sure = false; // QR·배경·위치로 찾아 들어왔으면 현장입니다
   chosen = s; const d = $('#enter'); $('.when', d).textContent = `${s.n}장 · ${s.when}`; $('h2', d).textContent = s.title; $('.where', d).textContent = how ? `${s.place} (${how}으로 찾았어요)` : s.place; $('.body', d).textContent = s.body; $('.safety', d).textContent = s.safety; $('.err', d).textContent = '';
   const phone = support.touch, ways = []; // 기기에 맞는 입장 방법만 보여 줍니다
   if (support.ar) ways.push(['AR로 들어가기', () => stage.enterXR('immersive-ar'), 'headset']);
@@ -72,11 +73,12 @@ function allowed(kind) {
 function drawGuard() {
   const d = $('#enter'); if (!d.open) return; const v = verdict(), risk = !!chosen?.risk, box = $('.guard', d), why = { denied: '위치 권한이 꺼져 있습니다. ', none: '이 기기는 위치를 알려 주지 않습니다. ', lost: '위치 신호를 찾는 중입니다. ' }[watch.error] || (watch.fix ? `위치 오차가 큽니다(약 ${Math.round(watch.fix.accuracy)}m). ` : '위치를 확인하는 중입니다. ');
   if (v === 'danger' && ways() > 1) { box.hidden = false; checks().forEach((x) => { x.checked = false; }); } // 자리를 옮긴 뒤 다시 확인받습니다
-  box.dataset.state = v; $('.guard-state', d).textContent = v === 'unsure' ? `${why}${SAY.unsure} 헤드셋은 안내자가 아래를 모두 확인해야 시작할 수 있고, 휴대폰은 위치가 확인되어야 시작할 수 있습니다.` : SAY[v] + (v === 'safe' && watch.fix ? ` (오차 약 ${Math.round(watch.fix.accuracy)}m)` : '');
-  $('.guard-checks', d).hidden = !risk || v === 'danger'; $('.guard-guide', d).hidden = v === 'far'; $('.guard-note', d).hidden = !risk || v === 'far' || v === 'danger';
+  box.dataset.state = v; $('.guard-state', d).textContent = home.on && v === 'far' ? '집·실내 체험입니다. 주변을 비우고 앉거나 서서 하세요. 진주성 현장에서는 이 방법을 쓰지 마세요.' : v === 'unsure' ? `${why}${SAY.unsure} 헤드셋은 안내자가 아래를 모두 확인해야 시작할 수 있고, 휴대폰은 위치가 확인되어야 시작할 수 있습니다.` : SAY[v] + (v === 'safe' && watch.fix ? ` (오차 약 ${Math.round(watch.fix.accuracy)}m)` : '');
+  $('.guard-checks', d).hidden = !risk || v === 'danger'; $('.guard-guide', d).hidden = $('.guard-site', d).hidden = v === 'far'; { const b = $('.guard-home', d); b.hidden = !risk || !home.allowed; b.textContent = home.on ? '집·실내 체험 끄기' : sure ? '진주성이 아닌 것이 맞으면 한 번 더 누르세요' : '집·실내에서 해 보기 (진주성이 아님)'; } $('.guard-note', d).hidden = !risk || v === 'far' || v === 'danger';
   $('#bg').disabled = risk && v !== 'far'; if ($('#bg').disabled) $('input[name=bg][value=real]').checked = true;
   d.querySelectorAll('.ways button').forEach((b) => { b.disabled = b.dataset.kind !== 'screen' && !allowed(b.dataset.kind); });
 }
+let sure = false; $('.guard-home').onclick = () => { if (home.on) home.set(false); else if (sure) { home.set(true); sure = false; } else sure = true; drawGuard(); };
 const ways = () => document.querySelectorAll('#enter .ways button').length;
 watch.listeners.add(drawGuard); setInterval(drawGuard, 5000); $('#enter .guard').addEventListener('change', drawGuard); $('.guard-again').onclick = () => { $('.guard-state').textContent = '위치를 다시 확인하는 중입니다…'; watch.on = true; watch.ask(); };
 $('#enter').addEventListener('close', () => { if (!stage.guard.active) watch.stop(); });
@@ -92,8 +94,9 @@ async function start(go) {
 async function runScene(spot, background, keep = false) {
   director?.stop(); chosen = spot; const real = $('input[name=bg][value=real]'), worn = stage.mode !== 'desktop';
   if (worn && spot.risk) { // 헤드셋을 쓴 채 이어서 들어올 때도 다시 확인합니다
-    if (stage.cleared !== spot.id) { const v = verdict(), blind = !stage.ar; if (v !== 'far' && blind) { stage.leave(); stage.emit('unsafe', '이 장면은 현장에서 AR로만 볼 수 있습니다. 성 안쪽 마당에서 다시 시작하세요'); return; }
-      const i = v === 'danger' || (v === 'unsure' && !stage.xr) ? 1 : await stage.hud.choose('안전 확인', '안내자가 확인해 주세요. 성 안쪽 평평한 마당에 앉아 있고, 주변에 강가·계단·난간·바위가 없습니까?', ['네, 안내자가 확인했습니다', '아니요, 마치기']); if (chosen !== spot || stage.mode === 'desktop') return;
+    if (stage.cleared !== spot.id) { if (stage.xr && !home.on && home.allowed) { const i = await stage.hud.choose('지금 어디에 계신가요?', '이 장면의 실제 장소는 물가와 높은 누각이라 위험합니다. 있는 곳을 알려 주세요.', ['진주성에 있습니다', '집·실내에 있습니다']); if (chosen !== spot || stage.mode === 'desktop') return; if (i === 1) home.set(true); }
+      const v = verdict(), blind = !stage.ar; if (v !== 'far' && blind) { stage.leave(); stage.emit('unsafe', '이 장면은 현장에서 AR로만 볼 수 있습니다. 성 안쪽 마당에서 다시 시작하세요'); return; }
+      const i = v === 'far' && home.on ? 0 : v === 'danger' || (v === 'unsure' && !stage.xr) ? 1 : await stage.hud.choose('안전 확인', '안내자가 확인해 주세요. 성 안쪽 평평한 마당에 앉아 있고, 주변에 강가·계단·난간·바위가 없습니까?', ['네, 안내자가 확인했습니다', '아니요, 마치기']); if (chosen !== spot || stage.mode === 'desktop') return;
       if (i) { stage.leave(); stage.emit('unsafe', '안전한 자리를 확인하지 못해 장면을 시작하지 않았습니다. 성 안쪽 마당으로 옮긴 뒤 다시 시작하세요'); return; } stage.cleared = spot.id; }
     if (verdict() !== 'far') { background = 'real'; real.checked = true; } // 현장에서는 주변이 늘 보여야 합니다
   }

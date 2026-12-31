@@ -6,6 +6,7 @@ import { contacts } from '../gfx.js';
 import { ground, mountains, trees, castleWall, place, Flag, plaque, plume, fire } from '../world.js';
 import { bowMesh } from '../bow.js';
 import { grain } from '../surface.js';
+import { furnish } from '../props.js';
 
 export function build(d) {
   d.sky('war');
@@ -19,11 +20,14 @@ export function build(d) {
   d.add(contacts([[0, 0, -8, 6.6, 6], [-4.5, 0, -7.5, 0.5, 0.5], [4.5, 0, -7.5, 0.5, 0.5]])); d.shafts([[0, 2.4, -7.9, 1.9, 13, 0.2], [-2.6, 0, -9.5, 1.1, 12, 0.13], [3.4, 0, -10.5, 1.4, 12, 0.13]], { color: '#ffc08a' });
   d.drift(320, { color: '#d9c0a8', size: 0.016, fall: 0.1, wind: 0.35, alpha: 0.6 }); // 바람에 날리는 재
   for (const x of [-4.5, 4.5]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉', pole: 4.2 }), x, 0, -7.5));
+  // 군영: 병사가 뛰어오는 길(좌우 뒤쪽 → 장군 옆)은 비워 둡니다
+  furnish(d, [['brazier', -3.3, -2.9], ['brazier', 3.3, -2.9], ['arrows', -4.1, -2.3], ['arrows', -4.5, -2.65, 1], ['arrows', 4.2, -3.5, 2], ['bigdrum', 5.1, -2.2, -1.1], ['rack', -5.9, -3.9, 0.85], ['crate', -4.9, -1.5, 0.5], ['shields', 6.3, -4.4, -0.8]], d.cast);
+  furnish(d, [['rack', 7.4, -5.8, -0.7], ['cannon', -7.6, -1.3, 0.7], ['cannon', 8, -0.7, -0.7], ['cannon', -8.6, -13.5, 0.2], ['cannon', 8.6, -14, -0.2], ['stonepile', -6.4, 0.6], ['stonepile', 6.9, 1.4], ['tent', -13, -1.6, 1.2], ['tent', 13.4, -2, -1.2], ['tent', -14, 5, 1.5, 1.1], ['crate', 10.6, 0.8, 0.3], ['crate', 10.8, 0.8, 0.1, 0.8, 0.52], ['sack', -10.4, 1.6, 0.8], ['cart', -11, -8.5, 1.1], ['stake', -15, -13, 0.3], ['stake', 16, -14, -0.3], ['arrows', -6.9, -2.9], ['jars', 11.5, 4.6, -1.3], ['cauldron', -10.2, 3.6]]);
   d.kim = d.person(cast.kim(), 0, 0, -5.2, 0); d.kim.visible = false;
 }
 
 export async function play(d) {
-  const { audio, kim } = d; audio.bed('wind'); d.fx.emit(3, plume(-30, 3, -55, 6)); d.fx.emit(6, fire(30, 4, -60, 5)); d.fx.emit(2, plume(30, 4, -60, 6));
+  const { audio, kim } = d; audio.bed('wind'); d.fx.emit(3, plume(-30, 3, -55, 6)); d.fx.emit(6, fire(30, 4, -60, 5)); d.fx.emit(2, plume(30, 4, -60, 6)); for (const x of [-3.3, 3.3]) d.fx.emit(9, fire(x, 1.18, -2.9, 0.45));
   await d.wait(1.5); await d.say('kim1'); await d.timegate();
   // 동상의 빛이 내려와 장군이 됩니다
   audio.sfx('gate');

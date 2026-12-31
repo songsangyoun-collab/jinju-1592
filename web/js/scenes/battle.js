@@ -5,6 +5,7 @@ import { Kit, rand, pick } from '../kit.js';
 import { grain } from '../surface.js';
 import { ground, mountains, trees, castleWall, place, Flag, ladder, army, plume, fire } from '../world.js';
 import { Bow, bowMesh } from '../bow.js';
+import { furnish } from '../props.js';
 
 let LOW = -5; // 적이 서 있는 높이: 성벽 아래. 현실 배경에서는 관람객과 같은 땅
 const LADDERS = [-6.2, 0.4, 6.4];
@@ -16,6 +17,8 @@ export function build(d) {
   d.add(place(castleWall(-70, 70, 5, 2.6, 0.62), 0, LOW, 0.35, Math.PI));
   d.add(trees([[-26, -30, 1.6, LOW], [25, -34, 1.8, LOW], [-34, -46, 2, LOW], [36, -50, 2, LOW], [-14, 12, 1.7, LOW], [15, 14, 1.8, LOW]]));
   d.shafts([[-7, LOW, -16, 1.8, 17, 0.12], [3, LOW, -20, 2.2, 18, 0.12], [11, LOW, -15, 1.7, 17, 0.12], [-15, LOW, -24, 2.4, 20, 0.12]], { color: '#ffdca8' }); d.drift(360, { color: '#e0cdb0', size: 0.016, fall: 0.12, wind: 0.5, alpha: 0.6 });
+  furnish(d, [['arrows', -1.15, -0.5], ['arrows', 3.45, -0.45, 1], ['arrows', -6.6, -0.45, 2], ['stonepile', -3.8, -0.4, 0, 0.62], ['stonepile', 5.6, -0.4, 1, 0.62], ['cannon', 2.95, 0.55, Math.PI, 0.85], ['bigdrum', -10.4, 0.55, 0.4], ['brazier', -6.4, 0.95, 0, 0.9], ['brazier', 6, 0.95, 0, 0.9], ['shields', 8.2, 1.15, Math.PI, 0.8], ['crate', -4.4, 1.2, 0.1, 0.8]], d.cast);
+  furnish(d, [['stake', -13, -15, 0.2, 1.2, LOW, { w: 5 }], ['stake', 14, -17, -0.2, 1.2, LOW, { w: 5 }], ['stake', -22, -22, 0.4, 1.2, LOW, { w: 5 }], ['stake', 23, -24, -0.3, 1.2, LOW, { w: 5 }], ['tent', -30, -58, 0.3, 1.8, LOW], ['tent', -17, -61, 0, 1.8, LOW], ['tent', 16, -61, 0.1, 1.8, LOW], ['tent', 31, -57, -0.3, 1.8, LOW], ['cart', -20, -40, 1.1, 1.1, LOW], ['cart', 21, -44, -0.8, 1.1, LOW], ['shields', -11, -26, 0, 1.3, LOW], ['shields', 12, -29, 0, 1.3, LOW], ['drift', -9, -19, 0.7, 1.4, LOW], ['drift', 10, -12, 2.1, 1.4, LOW]]);
   d.army = army(260, [-48, 48, -96, -62]); d.army.baseY = LOW; d.add(d.army);
   for (const x of [-24, -9, 9, 24]) d.add(place(new Flag('#7d2a27', { pole: 5, h: 2.4, w: 0.8 }), x, LOW, -60));
   for (const x of [-9, -3.4, 3.4, 9]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉' }), x, 0, 1.3));
