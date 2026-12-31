@@ -25,4 +25,4 @@
 
 ## 사용한 것들
 
-three.js (MIT), MediaPipe·jsQR (Apache-2.0), IWER·qrcode (MIT), 고운바탕·고운돋움 (OFL). 인물은 Blender와 MPFB(MakeHuman, CC0 자료), 음성은 Qwen3-TTS로 만들었습니다. 돌·나무·하늘 같은 배경은 모두 코드로 그립니다. 위험 구역 좌표 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
+three.js (MIT), MediaPipe·jsQR (Apache-2.0), IWER·qrcode (MIT), 고운바탕·고운돋움 (OFL). 인물은 Blender와 MPFB(MakeHuman, CC0 자료), 음성은 VoxCPM2로 만들었습니다. 돌·나무·하늘 같은 배경은 모두 코드로 그립니다. 위험 구역 좌표 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).

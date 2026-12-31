@@ -102,16 +102,6 @@ export class Trail {
   }
 }
 
-// ── 헤드셋 이동 가림막 ── 스틱으로 장면을 옮길 때만 시야 가장자리를 좁히고 옅은 속도선을 그립니다 (고개를 돌릴 때는 나타나지 않습니다)
-export class Rush {
-  constructor(camera) {
-    this.mat = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide, uniforms: { k: { value: 0 }, t: { value: 0 } }, vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec3 d; uniform float k, t; void main() { vec3 n = normalize(d); float r = acos(clamp(-n.z, -1., 1.)), a = atan(n.y, n.x), e = smoothstep(mix(1.1, .52, k), mix(1.35, .95, k), r); float s = pow(max(0., sin(a * 46. + sin(a * 13.) * 3.)), 14.) * step(.5, fract(r * 1.6 - t * 1.7 + sin(a * 23.) * .5)); gl_FragColor = vec4(vec3(.62, .7, .8) * s * .35, e * k * .82); }' });
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), this.mat); this.mesh.renderOrder = 890; this.mesh.visible = false; this.mesh.frustumCulled = false; camera.add(this.mesh); this.want = 0;
-  }
-  update(dt) { const u = this.mat.uniforms; u.k.value += (this.want - u.k.value) * Math.min(1, dt * 7); u.t.value += dt; this.want = 0; this.mesh.visible = u.k.value > 0.01; }
-}
-
 // ── 화질 ── 고른 값은 이 기기에 저장합니다. level: auto(기기에 맞춤) · high · low
 const KEY = 'jinju-quality';
 export const quality = { level: 'auto', reflect: true, blur: 0.3 };

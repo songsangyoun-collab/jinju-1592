@@ -1,23 +1,24 @@
 // 각궁(조선 활). 두 손 컨트롤러·손 추적이면 실제로 시위를 당기고, 그 밖에는 누르고 있다가 놓아서 쏩니다.
 //  - 활은 한 손에 고정됩니다. 다른 손의 옆 버튼(그립)을 쥐면 그 손으로 옮겨 잡습니다.
-//  - 활을 든 동안에는 장면 다시 맞추기(그립)와 스틱 이동을 잠가 실수로 배경이 움직이지 않게 합니다.
+//  - 활을 든 동안에는 장면 다시 맞추기(그립)를 잠가 실수로 배경이 움직이지 않게 합니다.
 import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { audio } from './audio.js';
 
-const G = 9.8, V = THREE.Vector3, NOCK = 0.17, MAX = 0.52, REACH = 0.5, MIN = 0.22, TIP = 0.645, DOTS = 16;
+const G = 9.8, V = THREE.Vector3, NOCK = 0.155, MAX = 0.52, REST = 0.155, REACH = 0.5, MIN = 0.22, TIP = 0.645, DOTS = 16;
 const T1 = new V(), T2 = new V(), T3 = new V(), T4 = new V(), T5 = new V(), T6 = new V(), TQ = new THREE.Quaternion(), TM = new THREE.Matrix4(), AHEAD = new V(0, 0, -1), NONE = []; // 매 프레임 다시 쓰는 임시 값
 const UP = new V(0, 1, 0), clamp = THREE.MathUtils.clamp;
 const bend = (y, d) => { const t = Math.max(0, (Math.abs(y) - 0.08) / 0.58); return [y - Math.sign(y) * d * 0.2 * t * t, d * 0.34 * t * t]; }; // 당긴 만큼 활대가 휘는 정도 [높이, 몸쪽]
 
 export function bowMesh() {
-  const pts = [[0.66, -0.02], [0.6, 0.02], [0.46, 0.115], [0.26, 0.075], [0.08, -0.005], [0, -0.012]];
+  // 몸쪽(+Z)에 시위가 걸립니다: 줌통은 앞, 활대는 앞으로 살짝 나갔다가 몸쪽으로 굽고, 고자(끝)는 다시 앞으로 젖혀집니다
+  const pts = [[0.672, 0.112], [0.645, 0.142], [0.58, 0.138], [0.48, 0.082], [0.34, 0.006], [0.2, -0.026], [0.08, -0.008], [0, 0]];
   const line = [...pts, ...pts.slice(0, -1).reverse().map(([y, z]) => [-y, z])].map(([y, z]) => new V(0, y, z)), curve = new THREE.CatmullRomCurve3(line);
   const path = curve.getPoints(240);
   const limb = new THREE.TubeGeometry(curve, 72, 0.014, 10), p = limb.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), t = Math.min(1, Math.abs(y) / 0.66); p.setX(i, p.getX(i) * (1.35 - 0.75 * t)); } // 손잡이 쪽은 넓적하고 끝은 가늘게
   const k = new Kit(); k.add(limb, '#6d3a22', { shade: 0 });
   k.cyl(0.02, 0.021, 0.12, '#cdb27c', { shade: 0, seg: 14 }); for (let i = 0; i < 7; i++) k.ring(0.0212, 0.0022, '#8a6a3f', { p: [0, -0.05 + i * 0.0165, 0], r: [Math.PI / 2, 0, 0], shade: 0, seg: 14 });
-  for (const s of [-1, 1]) { k.cyl(0.019, 0.019, 0.022, '#9c3327', { p: [0, s * 0.075, 0.001], shade: 0, seg: 12 }); for (const y of [0.17, 0.33, 0.5]) { const c = path.reduce((a, b) => (Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a)); k.ball(0.0152, '#3a2417', { p: [0, s * c.y, c.z], s: [1.28 - y * 0.75, 0.55, 1.02], seg: 12, seg2: 6, shade: 0 }); } k.ball(0.016, '#e6d6ad', { p: [0, s * 0.66, -0.02], seg: 10, seg2: 6, shade: 0 }); }
+  for (const s of [-1, 1]) { k.cyl(0.019, 0.019, 0.022, '#9c3327', { p: [0, s * 0.075, 0.001], shade: 0, seg: 12 }); for (const y of [0.17, 0.33, 0.5]) { const c = path.reduce((a, b) => (Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a)); k.ball(0.0152, '#3a2417', { p: [0, s * c.y, c.z], s: [1.28 - y * 0.75, 0.55, 1.02], seg: 12, seg2: 6, shade: 0 }); } k.ball(0.016, '#e6d6ad', { p: [0, s * 0.674, 0.11], seg: 10, seg2: 6, shade: 0 }); }
   const g = new THREE.Group(), body = k.mesh(); body.frustumCulled = false; g.add(body); const pos = body.geometry.attributes.position, base = pos.array.slice();
   const cord = new THREE.CylinderGeometry(0.0021, 0.0021, 1, 5), mat = new THREE.MeshLambertMaterial({ color: '#efe5cb' }); mat.userData.own = true;
   g.cords = [1, -1].map((s) => { const m = new THREE.Mesh(cord, mat); m.side = s; m.frustumCulled = false; g.add(m); return m; });
@@ -25,7 +26,7 @@ export function bowMesh() {
   g.pull = (d) => {
     if (Math.abs(d - last) < 0.0015) return; last = d;
     for (let i = 0; i < pos.count; i++) { const y = base[i * 3 + 1], [yy, z] = bend(y, d); pos.setXYZ(i, base[i * 3], yy, base[i * 3 + 2] + z); } pos.needsUpdate = true;
-    const [ty, tz] = bend(TIP, d), nock = d > 0.001 ? NOCK + d : tz + 0.012;
+    const [ty, off] = bend(TIP, d), tz = REST + off, nock = NOCK + d;
     for (const m of g.cords) { a.set(0, ty * m.side, tz); b.set(0, 0, nock); m.position.copy(a).add(b).multiplyScalar(0.5); dir.copy(b).sub(a); m.scale.y = dir.length(); m.quaternion.setFromUnitVectors(UP, dir.normalize()); }
   };
   g.pull(0); return g;

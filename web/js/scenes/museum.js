@@ -10,7 +10,8 @@ export function build(d) {
   // 목탑을 층층이 펼친 듯한 박물관
   const k = new Kit(); k.box(30, 0.6, 12, '#8d887c', { p: [0, 0.3, 0] });
   for (let i = 0; i < 5; i++) k.box(9, 0.12, 0.45, '#9d988b', { p: [0, 0.06 + i * 0.12, 8.2 - i * 0.45] });
-  for (const [x, w, y, dd] of [[0, 13, 0.6, 9], [-9.5, 8, 0.6, 7], [9.5, 8, 0.6, 7]]) { k.box(w - 2, 3, dd - 2, '#a89f8c', { p: [x, y + 1.5, 0] }); for (let i = 0; i < 6; i++) k.box(0.3, 3, 0.35, '#c4bca8', { p: [x - (w - 2) / 2 + ((w - 2) * i) / 5, y + 1.5, dd / 2 - 0.9] }); const r = new Kit(); roof(r, w + 1.6, dd + 1.6, 1.8, y + 3.1, { lift: 0.3 }); r.parts.forEach((g) => { g.translate(x, 0, 0); k.parts.push(g); }); }
+  for (const [x, w, y, dd, H] of [[0, 13, 0.6, 9, 3], [-10.6, 8, 0.6, 7, 2.35], [10.6, 8, 0.6, 7, 2.35]]) { k.box(w - 2, H, dd - 2, '#a89f8c', { p: [x, y + H / 2, 0] }); for (let i = 0; i < 6; i++) k.box(0.3, H, 0.35, '#c4bca8', { p: [x - (w - 2) / 2 + ((w - 2) * i) / 5, y + H / 2, dd / 2 - 0.9] }); const r = new Kit(); roof(r, w + 1.6, dd + 1.6, x ? 1.3 : 1.8, y + H + 0.1, { lift: x ? 0.15 : 0.3, crest: !!x }); r.parts.forEach((g) => { g.translate(x, 0, 0); k.parts.push(g); }); }
+  for (const s of [-1, 1]) k.box(2.4, 2.1, 3, '#a89f8c', { p: [s * 6.6, 1.65, 0] }); // 옆채로 이어지는 복도
   k.box(6, 1.5, 4.5, '#a89f8c', { p: [0, 6, 0] }); roof(k, 9, 7, 1.9, 6.8, { lift: 0.4 });
   d.add(place(k.mesh(paintFlat), 0, 0, -24)); d.add(place(plaque('국립진주박물관', 3.4, 0.6), 0, 3.35, -18.55));
   const win = new Kit(); for (let i = 0; i < 5; i++) win.box(1.5, 2, 0.05, '#ffcf85', { p: [-4.4 + i * 2.2, 2, -20.45], shade: 0 }); d.add(win.mesh(glow));

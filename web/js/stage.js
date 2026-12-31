@@ -8,7 +8,7 @@ import { Hud } from './hud.js';
 import { audio } from './audio.js';
 import { Placement } from './place.js';
 import { Guard } from './safety.js';
-import { Mirror, Rush, Trail, U, quality, setRenderer } from './gfx.js';
+import { Mirror, Trail, U, quality, setRenderer } from './gfx.js';
 
 const BASE = ['local-floor', 'hand-tracking'], AR = [...BASE, 'hit-test', 'anchors'];
 const DEPTH = { optionalFeatures: [...AR, 'depth-sensing'], depthSensing: { usagePreference: ['gpu-optimized'], dataFormatPreference: ['float32', 'unsigned-short', 'luminance-alpha'] } };
@@ -24,7 +24,7 @@ export class Stage extends EventTarget {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.05, 700); this.camera.position.y = 1.6; this.scene.add(this.camera);
     this.anchor = new THREE.Group(); this.scene.add(this.anchor); // 실제 공간에 맞춰 돌리고 옮기는 기준점
-    this.trail = new Trail(); this.rush = new Rush(this.camera); this.reset();
+    this.trail = new Trail(); this.reset();
     this.hud = new Hud(this); this.place = new Placement(this); this.guard = new Guard(this);
     // 현실 물체가 인물을 가리게(깊이 감지). 1592년 배경을 켰을 때는 현실이 배경을 뚫고 나오지 않게 끕니다
     this.occlude = true; this.virtual = false; const mesh = r.xr.getDepthSensingMesh; r.xr.getDepthSensingMesh = () => (this.occlude && !this.virtual ? mesh.call(r.xr) : null);
@@ -134,12 +134,9 @@ export class Stage extends EventTarget {
     });
   }
   gaze() { this.camera.getWorldPosition(GAZE.origin); this.camera.getWorldDirection(GAZE.direction); return GAZE; }
-  buttons(dt) { // 스틱 좌우: 장면 돌리기, 스틱 앞뒤: 장면 밀고 당기기, A/X: 현실 물체 뒤로 가리기, B/Y: 현실↔1592년 배경
+  buttons() { // A/X: 현실 물체 뒤로 가리기, B/Y: 현실↔1592년 배경. 스틱은 쓰지 않습니다 (장면이 저절로 움직이면 어지럽고 위험합니다)
     for (const h of this.hands) {
       const g = h.src?.gamepad; if (!g) continue;
-      const x = this.lockAlign ? 0 : g.axes[2] || 0, y = this.lockAlign ? 0 : g.axes[3] || 0;
-      if (Math.abs(x) > 0.25 && Math.abs(x) > Math.abs(y)) { const eye = TA, a = -x * dt * 0.7; this.rush.want = Math.abs(x) * 0.6; this.camera.getWorldPosition(eye); this.anchor.position.sub(eye.setY(this.anchor.position.y)).applyAxisAngle(UP, a).add(eye); this.anchor.rotation.y += a; this.place.nudge(); }
-      else if (Math.abs(y) > 0.25) { this.rush.want = Math.abs(y); this.anchor.position.add(TA.set(0, 0, y * dt * 1.5).applyQuaternion(this.anchor.quaternion)); this.place.nudge(); }
       const o = !!g.buttons[4]?.pressed; if (o && !h.o) { this.occlude = !this.occlude; this.emit('occlude'); } h.o = o;
       const b = !!g.buttons[5]?.pressed; if (b && !h.b) this.emit('toggle'); h.b = b;
     }
@@ -159,7 +156,7 @@ export class Stage extends EventTarget {
   // ── 매 프레임 ──
   frame(t, xf) {
     const raw = (t - this.last) / 1000 || 0, dt = Math.min(0.1, Math.max(0, raw)); this.last = t; this.watch(raw);
-    if (this.xr) { this.buttons(dt); if (this.needAlign && (this.frames = (this.frames || 0) + 1) > 12) { this.needAlign = false; this.frames = 0; this.align(); this.settle?.(); } this.place.update(xf, dt); }
+    if (this.xr) { this.buttons(); if (this.needAlign && (this.frames = (this.frames || 0) + 1) > 12) { this.needAlign = false; this.frames = 0; this.align(); this.settle?.(); } this.place.update(xf, dt); }
     else if (this.mode === 'desktop') this.camera.rotation.set(this.look.pitch, this.look.yaw, 0, 'YXZ');
     else if (this.orient) {
       const o = this.orient, R = THREE.MathUtils.DEG2RAD, so = (screen.orientation?.angle ?? window.orientation ?? 0) * R;
@@ -170,7 +167,7 @@ export class Stage extends EventTarget {
     this.camera.updateMatrixWorld();
     this.camera.getWorldPosition(TA); this.camera.getWorldDirection(TB); audio.listener(TA, TB);
     const sm = this.renderer.shadowMap; sm.autoUpdate = !this.xr; if (this.xr) sm.needsUpdate = (this.tickNo = (this.tickNo || 0) + 1) % 2 === 0; // 헤드셋에서는 그림자를 두 번에 한 번만 다시 그립니다
-    this.guard.update(dt, xf); if (!this.frozen) this.onframe?.(dt); this.hud.update(dt); this.rush.update(dt);
+    this.guard.update(dt, xf); if (!this.frozen) this.onframe?.(dt); this.hud.update(dt);
     const flat = this.mode === 'desktop' || this.mode === 'gyro', d = this.frozen ? null : this.director; U.reflK.value = 0; if (flat && d?.mirrors && quality.reflect && this.detail > 2) for (const m of d.mirrors) Mirror.render(this, m, d.hidden); // 물 반사는 PC·휴대폰 화면에서만
     if (this.mode === 'cardboard') this.stereo(); else this.renderer.render(this.scene, this.camera);
     if (this.mode === 'desktop' && d && quality.blur > 0) this.trail.render(this.look, dt, quality.blur);
@@ -185,5 +182,5 @@ export class Stage extends EventTarget {
   }
 }
 // 매 프레임 다시 쓰는 임시 값
-const TA = new THREE.Vector3(), TB = new THREE.Vector3(), TQ = new THREE.Quaternion(), TE = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), MID = new THREE.Vector2(), CAST = new THREE.Raycaster(), GAZE = new THREE.Ray(), RAYS = [];
+const TA = new THREE.Vector3(), TB = new THREE.Vector3(), TQ = new THREE.Quaternion(), TE = new THREE.Euler(), FWD = new THREE.Vector3(0, 0, 1), MID = new THREE.Vector2(), CAST = new THREE.Raycaster(), GAZE = new THREE.Ray(), RAYS = [];
 const LANDSCAPE = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));

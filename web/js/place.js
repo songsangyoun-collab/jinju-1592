@@ -26,7 +26,7 @@ export class Placement {
     }
     if (this.probe) { const p = frame.getPose(this.probe.anchorSpace, space); if (p) this.found = { position: xyz(p.transform.position), orientation: { ...xyz(p.transform.orientation), w: p.transform.orientation.w } }; }
     if (this.ring && this.stage.frozen) this.ring.visible = false; else if (this.ring) this.aim();
-    else if (this.dirty) { if ((this.dirty -= dt) <= 0) { this.dirty = 0; this.pin(); } } // 스틱으로 옮긴 뒤 다시 고정
+    else if (this.dirty) { if ((this.dirty -= dt) <= 0) { this.dirty = 0; this.pin(); } } // 다시 맞춘 뒤 고정
     else if (this.xrAnchor) { const p = frame.getPose(this.xrAnchor.anchorSpace, space); if (p) this.apply(p.transform); }
   }
   apply({ position: p, orientation: q }) {

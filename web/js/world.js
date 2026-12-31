@@ -157,7 +157,7 @@ export function river({ w = 300, d = 90, tint = '#3e6a78', fog, dark = false, su
 }
 
 // ── 기와지붕: 처마 끝이 들린 팔작지붕 ──
-export function roof(k, w, d, h, y, { lift = 0.5, cols = 34 } = {}) {
+export function roof(k, w, d, h, y, { lift = 0.5, cols = 34, crest = true } = {}) { // crest: 용마루 (위에 층이 더 있으면 그리지 않습니다)
   const ridge = Math.max(0.3, w / 2 - d * 0.42), ROWS = 7;
   const at = (side, u, v, drop = 0) => {
     const yy = y + h * Math.pow(1 - v, 1.45) + lift * Math.pow(Math.abs(u), 3) * v * v - drop, out = ridge + (w / 2 - ridge) * v;
@@ -181,9 +181,9 @@ export function roof(k, w, d, h, y, { lift = 0.5, cols = 34 } = {}) {
   // 처마 밑 서까래
   for (let side = 0; side < 4; side++) { const n = Math.round((side < 2 ? w : d) / 0.42); for (let i = 1; i < n; i++) { const u = (i / n) * 2 - 1, a = at(side, u, 0.5, 0.2), b = at(side, u, 0.985, 0.2); k.beam(a, b, 0.055, RED, { seg: 5, shade: 0 }); k.ball(0.062, i % 2 ? '#d9d2bd' : '#3f8f78', { p: b, seg: 5, seg2: 3, shade: 0 }); } }
   // 용마루와 내림마루 (흰 회칠)
-  k.box(ridge * 2 + 0.3, 0.32, 0.26, '#cfcabd', { p: [0, y + h + 0.12, 0] }); k.box(ridge * 2 + 0.5, 0.09, 0.34, TILE, { p: [0, y + h + 0.32, 0] });
+  if (crest) { k.box(ridge * 2 + 0.3, 0.32, 0.26, '#cfcabd', { p: [0, y + h + 0.12, 0] }); k.box(ridge * 2 + 0.5, 0.09, 0.34, TILE, { p: [0, y + h + 0.32, 0] }); }
   for (const sx of [-1, 1]) {
-    k.box(0.2, 0.55, 0.3, TILE, { p: [sx * (ridge + 0.2), y + h + 0.28, 0], r: [0, 0, -sx * 0.25] });
+    if (crest) k.box(0.2, 0.55, 0.3, TILE, { p: [sx * (ridge + 0.2), y + h + 0.28, 0], r: [0, 0, -sx * 0.25] });
     for (const sz of [-1, 1]) for (let j = 0; j < 6; j++) {
       const P = (v) => { const p = at(0, 1, v); return [sx * p[0], p[1] + 0.13, sz * p[2]]; };
       k.beam(P(j / 6), P((j + 1) / 6), 0.1, '#b9b4a6', { seg: 5 });
@@ -243,10 +243,11 @@ export function gate() {
   for (const s of [1, -1]) for (let x = -W / 2 + 0.6; x < W / 2; x += 1.35) k.box(1.1, 0.8, 0.35, pick(STONE), { p: [x, H + 0.6, (s * D) / 2] });
   // 문루 1층
   bays(k, 9.6, 3.9, H + 0.2, 2.6, 3, 2); k.box(9.8, 0.15, 4.1, '#6d4a33', { p: [0, H + 0.28, 0] }); railing(k, 9.5, 3.8, H + 0.35);
-  roof(k, 13, 7.2, 1.25, H + 3.2, { lift: 0.55 });
+  roof(k, 13, 7.2, 1.25, H + 3.2, { lift: 0.55, crest: false });
   // 문루 2층
   bays(k, 7.6, 2.8, H + 4.1, 1.7, 3, 2, 0.14);
   for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) k.box(0.95, 1.05, 0.05, '#31594f', { p: [i * 1.05, H + 4.9, s * 1.36] });
+  for (let i = -1; i <= 1; i++) for (const s of [-1, 1]) k.box(0.05, 1.05, 0.86, '#31594f', { p: [s * 3.76, H + 4.9, i * 0.9] });
   roof(k, 11.2, 6.2, 2.0, H + 6.25, { lift: 0.6 });
   G.add(k.mesh(paintFlat));
   // 현판
@@ -332,13 +333,24 @@ export function stall(goods = 'rice', cloth = '#c9b48a') {
 }
 export function onggi(k, x, y, z, s = 1) { k.lathe([[0, 0], [0.2, 0], [0.33, 0.3], [0.31, 0.55], [0.2, 0.7], [0.23, 0.74], [0, 0.78]], pick(['#5a3826', '#4a2e20', '#6a4630']), { p: [x, y, z], s, seg: 12 }); return k; }
 
+// 초가지붕: 네 귀를 둥글린 이엉이 벽 밖으로 고르게 나오고, 처마 끝은 도톰하게 말려 벽 위로 이어집니다
+function thatch(k, w, d, y, h) {
+  const N = 48, E = 0.42, P = (v, i, lift = 0) => { const t = (i / N) * PI * 2, c = Math.cos(t), s = Math.sin(t), q = 2 / 3.6, x = Math.sign(c) * Math.pow(Math.abs(c), q), z = Math.sign(s) * Math.pow(Math.abs(s), q), r = Math.min(1, v); return [x * ((w / 2 - 0.55) * Math.min(1, r * 1.5) * 0.62 + (w / 2 - (w / 2 - 0.55) * 0.62) * r), y + h * (1 - Math.pow(r, 2.1)) + lift, (z * d * r) / 2]; };
+  const rows = [0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.82, 0.92, 1].map((v) => (i) => P(v, i)); // 겉면
+  const inset = (f, dy) => (i) => { const p = P(1, i); return [p[0] * (1 - f / w), p[1] + dy, p[2] * (1 - f / d)]; }; rows.push(inset(-0.05, -0.07), inset(0.02, -0.16), inset(0.22, -0.2), inset(E * 2 + 0.35, -0.1)); // 말린 처마와 밑면
+  const a = []; for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < N; i++) { const A = rows[j](i), B = rows[j](i + 1), C = rows[j + 1](i), D = rows[j + 1](i + 1); if (j) a.push(...A, ...B, ...C); a.push(...B, ...D, ...C); }
+  let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g = mergeVertices(g, 1e-3); g.computeVertexNormals(); k.add(g, '#b2955a', { shade: 0.42, jitter: 0.1 });
+  const rope = (f) => { for (let j = 0; j < 10; j++) k.beam(f(j / 10), f((j + 1) / 10), 0.014, '#8a6f3e', { seg: 4, shade: 0 }); }, top = (x, z) => { const q = 3.6; let lo = 0, hi = 1; for (let n = 0; n < 14; n++) { const m = (lo + hi) / 2, X = (w / 2 - 0.55) * Math.min(1, m * 1.5) * 0.62 + (w / 2 - (w / 2 - 0.55) * 0.62) * m; if (Math.pow(Math.abs(x) / X, q) + Math.pow(Math.abs(z) / ((m * d) / 2), q) > 1) lo = m; else hi = m; } return [x, y + h * (1 - Math.pow(hi, 2.1)) + 0.012, z]; };
+  for (let i = -3; i <= 3; i++) rope((t) => top((i / 3.6) * (w / 2), (t * 2 - 1) * d * 0.485)); for (let i = -2; i <= 2; i++) rope((t) => top((t * 2 - 1) * w * 0.485, (i / 2.8) * (d / 2))); // 바람에 날리지 않게 맨 새끼줄
+  k.beam([-w * 0.2, y + h - 0.06, 0], [w * 0.2, y + h - 0.06, 0], 0.1, '#9c814a', { seg: 8, shade: 0.2 }); // 용마름
+}
 export function house(w = 5) { // 초가집
-  const k = new Kit();
-  k.box(w, 1.9, 3, '#c9b48f', { p: [0, 0.95, 0], shade: 0.25 });
-  for (let i = 0; i <= 3; i++) k.box(0.14, 1.95, 0.14, '#5d432f', { p: [-w / 2 + (w * i) / 3, 0.97, 1.5] });
-  k.box(0.9, 1.45, 0.06, '#e8dfc8', { p: [-w * 0.17, 0.85, 1.5] }); k.box(0.75, 0.7, 0.06, '#e8dfc8', { p: [w * 0.33, 1.05, 1.5] });
-  k.add(new THREE.SphereGeometry(1, 16, 8, 0, PI * 2, 0, PI / 2), '#b2955a', { p: [0, 1.75, 0], s: [w * 0.66, 1.25, 2.45], shade: 0.4, jitter: 0.12 });
-  onggi(k, w / 2 + 0.6, 0, 1.2, 0.9); onggi(k, w / 2 + 1.2, 0, 0.9, 0.7);
+  const k = new Kit(), D = 3, H = 1.9, wood = '#5d432f', paper = '#e8dfc8';
+  k.box(w + 0.3, 0.16, D + 0.5, '#8f8672', { p: [0, 0.08, 0.05] }); k.box(w, H, D, '#c9b48f', { p: [0, H / 2, 0], shade: 0.25 });
+  for (let i = 0; i <= 3; i++) for (const s of [-1, 1]) k.box(0.14, H - 0.1, 0.14, wood, { p: [-w / 2 + (w * i) / 3, H / 2, (s * D) / 2] }); for (const s of [-1, 1]) k.box(w + 0.1, 0.12, 0.1, wood, { p: [0, H - 0.12, (s * D) / 2] });
+  const pane = (x, y, W, h, n) => { k.box(W + 0.1, h + 0.1, 0.05, wood, { p: [x, y, D / 2 + 0.01] }); k.box(W, h, 0.05, paper, { p: [x, y, D / 2 + 0.022] }); for (let i = 1; i < n; i++) k.box(0.018, h, 0.012, wood, { p: [x - W / 2 + (W * i) / n, y, D / 2 + 0.052], shade: 0 }); for (const f of [-0.28, 0, 0.28]) k.box(W, 0.018, 0.012, wood, { p: [x, y + h * f, D / 2 + 0.052], shade: 0 }); }; // 창호지 문
+  pane(-w / 3, 0.94, w / 3 - 0.6, 1.4, 6); pane(0, 0.94, w / 3 - 0.6, 1.4, 6); pane(w / 3, 1.12, w / 3 - 0.85, 0.62, 5);
+  thatch(k, w + 1.1, D + 1.3, H - 0.02, 1.2); onggi(k, w / 2 + 0.75, 0, 1.2, 0.9); onggi(k, w / 2 + 1.35, 0, 0.9, 0.7);
   return k.mesh();
 }
 

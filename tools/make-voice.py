@@ -1,79 +1,126 @@
-# 대본(web/data/lines.json)을 Qwen3-TTS(Apache-2.0)로 연기시켜 web/audio/voice/*.mp3 를 만듭니다.
-# 1) design : 배역·감정 지시문으로 대사마다 후보를 여러 개 녹음
-# 2) pick   : 받아쓰기(Whisper)로 발음이 맞는지, 목소리 지문으로 같은 배역 목소리인지 보고 가장 좋은 것을 고름
-# 실행: %USERPROFILE%\jinju-tools\voice\Scripts\python.exe tools\make-voice.py design|pick [대사id ...]
+# 대본(web/data/lines.json)을 VoxCPM2(Apache-2.0)로 읽혀 web/audio/voice/*.mp3 를 만듭니다.
+# 1) cast : 배역마다 목소리를 여러 개 지어 보고, 가장 자연스럽고 또렷한 것을 그 배역의 기준 목소리로 고름
+# 2) read : 기준 목소리로 모든 대사를 여러 번 녹음 (한 배역은 처음부터 끝까지 같은 사람 목소리)
+# 3) pick : 자연스러움(UTMOS)·발음(Whisper)·음색(WavLM)·빠르기를 재어 가장 좋은 녹음을 넣음
+# 실행: %USERPROFILE%\jinju-tools\voxcpm\Scripts\python.exe tools\make-voice.py cast|read|pick|score [배역 또는 대사id ...]
 import difflib, glob, json, os, re, subprocess, sys
+for k in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS'): os.environ.setdefault(k, '4')  # 만드는 동안 PC가 느려지지 않게 CPU를 조금만 씁니다
 import numpy as np, soundfile as sf, torch
 
+HOME = os.path.join(os.path.expanduser('~'), 'jinju-tools')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.path.join(os.path.expanduser('~'), 'jinju-tools', 'takes'); os.makedirs(WORK, exist_ok=True)
+WORK, REFS = os.path.join(HOME, 'takes2'), os.path.join(HOME, 'cast2'); os.makedirs(WORK, exist_ok=True); os.makedirs(REFS, exist_ok=True)
 LINES = json.load(open(os.path.join(ROOT, 'web', 'data', 'lines.json'), encoding='utf-8'))
-TAKES = 4
+CASTS, TAKES = 8, 4
 # 미리 받아 둔 모델이 있으면 그것을, 없으면 인터넷에서 받습니다
-LOCAL = os.path.join(os.path.expanduser('~'), 'jinju-tools', 'models')
-model = lambda d, repo: os.path.join(LOCAL, d) if os.path.exists(os.path.join(LOCAL, d, 'model.safetensors')) else repo
+model = lambda d, repo: os.path.join(HOME, 'models', d) if os.path.exists(os.path.join(HOME, 'models', d, 'model.safetensors')) else repo
 
+# 배역: (목소리 설명, 기준 목소리를 고를 때 읽힐 글). 과장된 연기 대신 사람이 편하게 말하는 톤으로 적습니다
 ROLE = {
-    'narrator': '50대 한국인 남성 다큐멘터리 해설자. 낮고 따뜻하며 깊이 있는 목소리, 표준어, 차분하고 자연스러운 호흡.',
-    'general':  '40대 한국인 남성 장군, 사극 주연 배우. 굵고 낮은 흉성, 위엄 있고 단단한 발성, 또렷한 발음.',
-    'nongae':   '20대 초반 한국인 여성, 사극 배우. 맑고 단아한 목소리, 부드럽지만 속에 결의가 있음.',
-    'enemy':    '50대 남성 적장, 사극 악역 배우. 거칠고 걸걸한 낮은 목소리, 오만하고 술에 취한 말투.',
-    'woman':    '40대 한국인 여성 장터 상인. 넉넉하고 힘 있는 생활감 있는 목소리.',
-    'child':    '7살 한국인 남자아이. 높고 맑고 천진난만한 어린이 목소리.',
-    'old':      '75세 한국인 할아버지. 쉰 듯 떨리는 느긋한 목소리.',
-    'man':      '30대 한국인 남성 파발꾼. 숨이 턱까지 찬 다급한 목소리.',
-    'soldier':  '20대 후반 한국인 남성 군사. 우렁차고 젊은 목소리.',
+    'narrator': ('A Korean man in his late 40s, warm low voice, slow and unhurried storyteller, soft and sincere, pauses between phrases', '승리에 취한 연회. 그 한가운데에 한 여인이 있습니다. 논개입니다.'),
+    'general':  ('A Korean man in his 40s, deep steady chest voice, dignified and sincere, speaks firmly but naturally', '오늘 밤은 달이 밝구나. 군사들에게 따뜻한 밥을 먹이고, 성문을 한 번 더 살펴보아라. 내일은 긴 하루가 될 것이다.'),
+    'nongae':   ('A Korean woman in her early 20s, clear soft voice, gentle and composed, natural speaking', '장군, 강가의 경치가 좋습니다. 바위 위에서 춤을 보여 드리지요.'),
+    'enemy':    ('A man in his 50s, husky low voice, arrogant and relaxed, slow drawling natural speaking', '좋다, 좋아. 술을 더 가져오너라. 오늘은 아주 기분이 좋구나. 저 강이 달빛에 반짝이는 것을 보아라.'),
+    'woman':    ('A Korean woman in her 40s, bright friendly market seller, lively natural voice', '어서 오세요. 오늘 아침에 갓 쪄 낸 거라 아직 따뜻해요. 하나 드셔 보시고 천천히 고르세요.'),
+    'child':    ('A young Korean child, clear bright voice, talking naturally to a parent', '처음 보는 얼굴이네? 나랑 같이 놀자!'),
+    'old':      ('A Korean grandfather in his 70s, slightly hoarse gentle slow voice, relaxed and kind', '허허, 날이 참 좋구먼. 젊었을 적에는 이 들판을 하루 종일 뛰어다녔지. 이제는 이렇게 앉아 구경만 한다네.'),
+    'man':      ('A Korean man in his 30s, strong clear voice, energetic, natural', '여기서 고개를 두 개만 넘으면 됩니다. 새벽에 떠나면 해가 지기 전에는 닿을 수 있을 겁니다. 서두릅시다.'),
+    'soldier':  ('A Korean man in his late 20s, clear resonant voice, confident, natural', '북쪽 망루는 이상 없습니다. 횃불도 모두 갈아 두었습니다. 교대할 사람이 오면 바로 내려가겠습니다.'),
 }
-MOOD = {
-    'gate1': '평화롭고 잔잔하게.', 'gate2': '손님을 반갑게 부르며 웃음을 머금고.', 'gate3': '신나고 궁금한 듯 밝게.', 'gate4': '흐뭇하게 혼잣말하듯 느리게.',
-    'gate5': '공포에 질려 목청껏 외친다. 숨이 가쁘다.', 'gate6': '급박하게 큰 소리로 명령한다.', 'gate7': '겁먹고 다급하게 외친다.', 'gate8': '온 힘을 다해 고함친다.', 'gate9': '무겁고 긴장감 있게.',
-    'kim1': '존경을 담아 담담하게.', 'kim2': '나그네를 반기며 엄숙하게.', 'kim3': '무겁고 근심 어린 진지한 말투로, 점점 힘주어.', 'kim4': '간절하고 진심을 담아 낮게 부탁한다.', 'kim5': '굳은 신뢰를 담아 힘 있게.', 'kim6': '급박하게 앞장서며 외친다.',
-    'war1': '긴장 속에서 낮고 침착하게.', 'war2': '전장에서 온 힘을 다해 고함친다.', 'war3': '전투 중 굵고 낮은 흉성으로 힘 있게 경고한다. 목소리가 높아지지 않는다.', 'war4': '숨이 차지만 용감하고 힘차게 외친다.', 'war5': '지친 병사들을 향해 비장하게 외친다.', 'war6': '감격에 차 환호하며 외친다.', 'war7': '자랑스럽다가 뒤로 갈수록 슬프고 숙연하게.',
-    'feast1': '비통하고 무겁게.', 'feast2': '낮고 굵게 껄껄 웃으며 거만하게 말한다. 목소리가 높아지지 않는다.', 'feast3': '긴장감 있게 목소리를 낮춰.', 'feast4': '들킬까 조심하며 속삭이듯 낮고 빠르게.', 'feast5': '속삭이듯 낮게, 슬프지만 결연하게.', 'feast6': '떨림을 누르고 평온하게 속삭인다.', 'feast7': '상냥하고 매혹적으로, 속내를 감추고.',
-    'rock1': '고요하고 긴장감 있게.', 'rock2': '술에 취해 거만하고 느긋하게.', 'rock3': '떨림 없이 또렷하고 결연하게, 힘주어 선언한다.', 'rock4': '공포에 질려 더듬으며 비명처럼 외친다.', 'rock5': '숨을 죽이고 비통하게 천천히.', 'rock6': '숙연하고 존경을 담아.', 'rock7': '부드럽게 위로하듯.',
-    'end1': '아득한 세월을 느끼게 천천히.', 'end2': '오랜 벗을 만난 듯 반갑고 따뜻하게.', 'end3': '미소를 머금고 다정하게.', 'end4': '숙연하고 따뜻하게, 당부하듯.', 'end5': '그리움을 담아 다정하고 잔잔하게.', 'end6': '희망을 담아 따뜻하고 힘 있게.',
+# 해설·논개·아이는 지어 본 목소리보다 예전 녹음 한 줄(feast3·feast7·gate3)이 더 자연스러워, 그것을 cast2 폴더에 기준 목소리로 넣어 두었습니다 (이 셋은 cast를 다시 돌리면 바뀝니다)
+# 크게 외치거나 웃는 대사만 짧게 귀띔합니다. 조용한 대사는 귀띔하지 않는 편이 더 자연스러웠습니다. 적지 않은 대사는 기준 목소리의 말투를 그대로 이어서 읽습니다
+STYLE = {
+    'gate2': 'cheerful, calling out to a customer', 'gate3': 'curious and excited', 'gate5': 'shouting urgently, out of breath', 'gate6': 'shouting urgently', 'gate7': 'scared, calling out urgently', 'gate8': 'shouting a command loudly',
+    'kim4': 'earnest, asking sincerely', 'kim6': 'urgent, raising his voice',
+    'war1': 'low and calm, tense', 'war2': 'shouting a command loudly', 'war3': 'loud and forceful', 'war4': 'brave, calling out loudly', 'war5': 'shouting to encourage soldiers', 'war6': 'overjoyed, shouting',
+    'feast2': 'laughing heartily, boastful',
+    'rock4': 'panicked, shouting in fear', 'end2': 'warm and glad',
 }
+PITCH = {'child': (250, 400), 'nongae': (180, 280), 'woman': (180, 280)}  # 목소리 높이(Hz). 점수만 보면 아이 역에 어른 목소리가 뽑히기도 합니다. 적지 않은 배역은 남자 어른
+hurry = lambda v, top: 0.5 * max(0, v['rate'] - top)  # 급하게 읽을수록 감점
 mode, only = sys.argv[1], sys.argv[2:]
-ids = [i for i in LINES if not only or i in only]
+ids = [i for i in LINES if not only or i in only or LINES[i]['voice'] in only]
+roles = [r for r in ROLE if not only or r in only]
 plain = lambda s: re.sub(r'[^가-힣0-9]', '', s)
-take = lambda i, n: os.path.join(WORK, f'{i}_{n}.wav')
+ref = lambda r: os.path.join(REFS, r + '.wav')
 
-if mode == 'design':
-    from qwen_tts import Qwen3TTSModel
-    m = Qwen3TTSModel.from_pretrained(model('tts', 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign'), device_map='cuda:0', dtype=torch.bfloat16, attn_implementation='sdpa')
-    jobs = [(i, n) for n in range(TAKES) for i in ids if only or not os.path.exists(take(i, n))]
-    jobs.sort(key=lambda j: (j[1], len(LINES[j[0]]['text'])))
-    for a in range(0, len(jobs), 4):
-        part = jobs[a:a + 4]; torch.manual_seed(1592 + a)
-        wavs, sr = m.generate_voice_design(text=[LINES[i]['text'] for i, _ in part], language=['Korean'] * len(part), instruct=[ROLE[LINES[i]['voice']] + ' ' + MOOD[i] for i, _ in part], max_new_tokens=360)
-        for (i, n), w in zip(part, wavs): sf.write(take(i, n), w, sr)
-        print(f'{a + len(part)}/{len(jobs)}', part[-1], f'{torch.cuda.max_memory_allocated() / 1e9:.1f}GB', flush=True)
 
-if mode == 'pick':
-    import librosa
-    from transformers import pipeline, AutoFeatureExtractor, WavLMForXVector
-    asr = pipeline('automatic-speech-recognition', model('asr', 'openai/whisper-large-v3-turbo'), dtype=torch.float16, device='cuda:0')
-    fx = AutoFeatureExtractor.from_pretrained('microsoft/wavlm-base-plus-sv'); xv = WavLMForXVector.from_pretrained('microsoft/wavlm-base-plus-sv').cuda().eval()
-    info = {}
-    for i in LINES:
-        for f in glob.glob(os.path.join(WORK, i + '_*.wav')):
-            y, _ = librosa.load(f, sr=16000); text = asr({'raw': y, 'sampling_rate': 16000}, generate_kwargs={'language': 'korean', 'task': 'transcribe'})['text']
-            with torch.no_grad(): e = xv(**fx(y, sampling_rate=16000, return_tensors='pt').to('cuda')).embeddings[0]
-            sec = len(y) / 16000; info[f] = dict(id=i, text=text, ok=difflib.SequenceMatcher(None, plain(LINES[i]['text']), plain(text)).ratio(), e=torch.nn.functional.normalize(e, dim=0).cpu().numpy(), rate=len(plain(LINES[i]['text'])) / sec, sec=sec)
-    report = {}
-    for role in ROLE:
-        mine = {f: v for f, v in info.items() if LINES[v['id']]['voice'] == role}
-        # 다른 대사들과 가장 두루 비슷한 목소리를 그 배역의 기준으로 삼습니다
-        E = np.array([v['e'] for v in mine.values()]); center = E.mean(0); center /= np.linalg.norm(center)
-        for _ in range(3):
-            best = {}
-            for f, v in mine.items():
-                v['same'] = float(v['e'] @ center); v['score'] = min(v['ok'], .97) * 2 + v['same'] - (.5 if not 2 < v['rate'] < 9 else 0)
-                if v['id'] not in best or v['score'] > mine[best[v['id']]]['score']: best[v['id']] = f
-            center = np.mean([mine[f]['e'] for f in best.values()], 0); center /= np.linalg.norm(center)
-        for i, f in best.items():
-            v = mine[f]; report[i] = v
-            if i in ids:
-                subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', f, '-af', 'silenceremove=start_periods=1:start_threshold=-48dB,areverse,silenceremove=start_periods=1:start_threshold=-48dB,areverse,loudnorm=I=-17:TP=-2,aresample=24000', '-ac', '1', '-b:a', '72k', os.path.join(ROOT, 'web', 'audio', 'voice', i + '.mp3')], check=True)
-    for i in LINES:
-        if i in report: v = report[i]; print(f"{i:7} 발음 {v['ok']:.2f} 음색 {v['same']:.2f} {v['sec']:.1f}초 {'' if v['ok'] > .93 else '← ' + v['text']}")
+def trim(src, out):  # 앞뒤의 숨소리·빈틈을 잘라내고, 문장 사이 침묵은 0.7초까지만 둡니다
+    y, sr = sf.read(src); y = y if y.ndim == 1 else y.mean(1); h = sr // 100; y = y[:len(y) // h * h]
+    r = np.sqrt((y.reshape(-1, h) ** 2).mean(1)); r = np.convolve(np.pad(r, 2, 'edge'), np.ones(5) / 5, 'valid'); loud = np.flatnonzero(r > .02 * r.max()); a, b = max(0, loud[0] - 12), min(len(r), loud[-1] + 20)
+    keep = np.ones(len(r), bool); keep[:a] = keep[b:] = False
+    for p, q in zip(loud[:-1], loud[1:]):
+        if q - p > 70: keep[p + 35:q - 35] = False
+    parts = [y[s[0] * h:(s[-1] + 1) * h].copy() for s in np.split(np.flatnonzero(keep), np.flatnonzero(np.diff(np.flatnonzero(keep)) > 1) + 1)]; f = np.linspace(0, 1, sr // 100)
+    for w in parts: w[:len(f)] *= f; w[-len(f):] *= f[::-1]
+    sf.write(out, np.concatenate(parts), sr)
+
+
+def save(src, i):
+    tmp = os.path.join(HOME, 'trim.wav'); trim(src, tmp)
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-i', tmp, '-af', 'loudnorm=I=-17:TP=-2,aresample=44100', '-ac', '1', '-b:a', '80k', os.path.join(ROOT, 'web', 'audio', 'voice', i + '.mp3')], check=True); os.remove(tmp)
+
+
+def speaker():
+    from voxcpm import VoxCPM
+    m = VoxCPM.from_pretrained(model('voxcpm2', 'openbmb/VoxCPM2'), load_denoiser=False, optimize=False); sr = m.tts_model.sample_rate
+    def say(path, text, seed, **kw):
+        if os.path.exists(path): return  # 이미 녹음한 것은 건너뜁니다 (다시 하려면 파일을 지우세요)
+        torch.manual_seed(seed); np.random.seed(seed); w = m.generate(text=text, inference_timesteps=10, cfg_value=2.0, **kw)
+        sf.write(path, np.asarray(w, dtype=np.float32), sr)
+    return say
+
+
+class Judge:  # 귀 대신 재는 자: 자연스러움 점수, 받아쓰기, 목소리 지문
+    def __init__(s):
+        import librosa
+        from transformers import AutoFeatureExtractor, WavLMForXVector, pipeline
+        s.load = lambda f: librosa.load(f, sr=16000)[0]
+        s.mos = torch.hub.load('tarepan/SpeechMOS:v1.2.0', 'utmos22_strong', trust_repo=True).cuda().eval()
+        s.asr = pipeline('automatic-speech-recognition', model('asr', 'openai/whisper-large-v3-turbo'), dtype=torch.float16, device='cuda:0')
+        s.fx = AutoFeatureExtractor.from_pretrained('microsoft/wavlm-base-plus-sv'); s.xv = WavLMForXVector.from_pretrained('microsoft/wavlm-base-plus-sv').cuda().eval()
+    def __call__(s, f, want):
+        y = s.load(f); k = np.flatnonzero(np.abs(y) > 0.02 * max(1e-4, np.abs(y).max())); y = y[k[0]:k[-1] + 1] if len(k) else y; sec = len(y) / 16000
+        with torch.no_grad():
+            mos = float(s.mos(torch.from_numpy(y).cuda()[None], 16000)); e = s.xv(**s.fx(y, sampling_rate=16000, return_tensors='pt').to('cuda')).embeddings[0]
+        text = s.asr({'raw': y.copy(), 'sampling_rate': 16000}, generate_kwargs={'language': 'korean', 'task': 'transcribe'})['text']
+        import librosa
+        f0 = librosa.yin(y, fmin=60, fmax=500, sr=16000, frame_length=1024); r = librosa.feature.rms(y=y, frame_length=1024, hop_length=256)[0][:len(f0)]
+        return dict(hz=float(np.median(f0[:len(r)][r > .25 * r.max()])), mos=mos, text=text, ok=difflib.SequenceMatcher(None, plain(want), plain(text)).ratio(), rate=len(plain(want)) / max(sec, 0.1), sec=sec, e=torch.nn.functional.normalize(e, dim=0).cpu().numpy())
+
+
+if mode == 'cast':
+    say = speaker()
+    for r in roles:
+        for n in range(CASTS): say(os.path.join(REFS, f'{r}_{n}.wav'), f'({ROLE[r][0]}){ROLE[r][1]}', 1592 + n)
+        print('지음', r, flush=True)
+    del say; torch.cuda.empty_cache(); judge = Judge()
+    for r in roles:
+        got = []
+        for n in range(CASTS):
+            v = judge(os.path.join(REFS, f'{r}_{n}.wav'), ROLE[r][1]); v['n'] = n; v['score'] = v['mos'] + 4 * min(v['ok'], .97) - (1 if v['rate'] < 3.2 else 0) - hurry(v, 5) - (0 if PITCH.get(r, (75, 170))[0] < v['hz'] < PITCH.get(r, (75, 170))[1] else 3); got.append(v)
+        best = max(got, key=lambda v: v['score']); y, sr = sf.read(os.path.join(REFS, f"{r}_{best['n']}.wav")); sf.write(ref(r), y, sr)
+        print(r, '→', best['n'], ' '.join(f"{v['n']}:{v['mos']:.2f}/{v['ok']:.2f}/{v['rate']:.1f}/{v['hz']:.0f}Hz" for v in got), flush=True)
+
+if mode == 'read':
+    say = speaker()
+    for c, i in enumerate(ids):
+        r = LINES[i]['voice']; text = LINES[i]['text']
+        for n in range(TAKES):
+            if i not in STYLE and n == TAKES - 1: continue  # 귀띔 없는 대사는 녹음끼리 차이가 작아 한 번 덜 합니다
+            path = os.path.join(WORK, f'{i}_{n}.wav')
+            if i in STYLE and n < TAKES - 1: say(path, f'({STYLE[i]}){text}', 700 + n, reference_wav_path=ref(r))
+            else: say(path, text, 700 + n, reference_wav_path=ref(r), prompt_wav_path=ref(r), prompt_text=ROLE[r][1])
+        print(f'{c + 1}/{len(ids)}', i, flush=True)
+
+if mode in ('pick', 'score'):  # score: 지금 들어 있는 음성만 재어 봅니다
+    judge = Judge(); total = []; have = {r: judge(ref(r), ROLE[r][1])['e'] for r in {LINES[i]['voice'] for i in ids} if os.path.exists(ref(r))}
+    for i in ids:
+        r = LINES[i]['voice']; files = [os.path.join(ROOT, 'web', 'audio', 'voice', i + '.mp3')] if mode == 'score' else sorted(glob.glob(os.path.join(WORK, i + '_*.wav'))); got = []
+        for f in files:
+            v = judge(f, LINES[i]['text']); v['f'] = f; v['same'] = float(v['e'] @ have[r]) if r in have else 0; v['score'] = v['mos'] + 5 * min(v['ok'], .97) + 1.5 * v['same'] - (1 if v['rate'] < 2.6 else 0) - hurry(v, 5.5) - (0.7 if mode == 'pick' and i in STYLE and f.endswith(f'_{TAKES - 1}.wav') else 0); got.append(v)
+        v = max(got, key=lambda v: v['score']); total.append(v)
+        if mode == 'pick': print('   후보', ' '.join(f"{g['mos']:.2f}/{g['ok']:.2f}/{g['rate']:.1f}/{g['hz']:.0f}Hz" for g in got))  # 마지막 후보는 감정 지시 없이 읽은 것
+        if mode == 'pick': save(v['f'], i)
+        print(f"{i:7} {os.path.basename(v['f']):12} 자연 {v['mos']:.2f} 발음 {v['ok']:.2f} 음색 {v['same']:.2f} {v['hz']:.0f}Hz {v['rate']:.1f}자/초 {v['sec']:.1f}초 {'' if v['ok'] > .93 else '← ' + v['text']}", flush=True)
+    print(f"평균 자연 {np.mean([v['mos'] for v in total]):.2f} 발음 {np.mean([v['ok'] for v in total]):.3f} 음색 {np.mean([v['same'] for v in total]):.2f}")

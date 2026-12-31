@@ -20,7 +20,7 @@ export function build(d) {
   for (const x of [-24, -9, 9, 24]) d.add(place(new Flag('#7d2a27', { pole: 5, h: 2.4, w: 0.8 }), x, LOW, -60));
   for (const x of [-9, -3.4, 3.4, 9]) d.add(place(new Flag(x < 0 ? '#2f5d8a' : '#b3302a', { text: '晉' }), x, 0, 1.3));
   d.kim = d.person(cast.kim(), 1.55, 0, -0.35, Math.PI - 0.3, 'point');
-  d.allies = [-8, -5.2, -2.4, 4.2, 6.9].map((x) => { const q = d.person(cast.soldier({ lo: true }), x, 0, -0.1, Math.PI, 'archer'); const b = bowMesh(); b.rotation.x = 1.57; q.hold(b, 'L'); return q; });
+  d.allies = [-8, -5.2, -2.4, 4.2, 6.9].map((x) => { const q = d.person(cast.soldier({ lo: true }), x, 0, -0.1, Math.PI, 'archer'); const b = (q.bow = bowMesh()); b.rotation.x = -Math.PI / 2; q.hold(b, 'L'); return q; }); // 시위가 몸쪽으로 오게 쥡니다
   d.enemies = Array.from({ length: 13 }, (_, i) => { const q = d.person(cast.raider(i % 3 ? { lo: true } : { lo: true, armor: '#4b2628' }), 0, LOW, -80); if (i % 2) q.hold(spear()); q.visible = false; q.state = 'free'; q.vel = new THREE.Vector3(); q.mark = { pos: q.position, vel: q.vel, body: q.body, hit: null }; return q; });
   d.ladders = LADDERS.map((x) => { const l = place(ladder(5.7), x, LOW, -2.4); l.rotation.x = 0.2; l.visible = false; return d.add(l, d.cast); });
 }
@@ -63,6 +63,7 @@ export async function play(d) {
     e.at(rand(-17, 17), LOW, rand(-52, -44), 0); const mid = [THREE.MathUtils.lerp(e.position.x, lx, 0.5) + rand(-3, 3), rand(-26, -20)];
     e.go([mid, [lx + rand(-0.1, 0.1), -3.1]], { speed: rand(2.6, 3.5), pose: 'run' }).then(() => { if (e.state !== 'run' || d.dead) return; e.state = 'climb'; e.at(lx, LOW, -2.75, 0).play('climb'); }); return true;
   };
+  d.tick(() => { for (const q of d.allies) q.bow.pull(q.draw * 0.36); });
   d.tick((dt) => { for (const e of enemies) {
     if (e.state === 'run') { const p = e.path?.points[0]; if (p) e.vel.set(p[0] - e.position.x, 0, p[1] - e.position.z).normalize().multiplyScalar(e.path.speed); }
     else if (e.state === 'climb') {
